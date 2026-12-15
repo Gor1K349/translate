@@ -3,10 +3,10 @@ if game.PlaceId ~= 86116326628319 then return warn("Calamity: wrong place") end
 local env = getgenv()
 local gui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
 local old=env.TranslateRU
-if old and old.version=="2.1" and old.enable() then return old end
+if old and old.version=="2.2" and old.enable() then return old end
 if old then
     old.stop()
-    if old.version=="2.0" or old.version=="2.1" then
+    if old.version=="2.0" or old.version=="2.1" or old.version=="2.2" then
         repeat task.wait() until env.TranslateRU~=old
         if env.TranslateRU then return env.TranslateRU end
     end
@@ -783,7 +783,7 @@ local render=game:GetService("RunService").PreRender
 local live,items={},{}
 local cursor=1
 local enabled,closing=true,false
--- Only Build Maker needs the pre-render fast path. Signals never write text.
+-- Only Build Maker needs the pre-render fast path. Bound immediate updates and defer any re-entrant notifications.
 local dirty={}
 local function enqueue(entry)
     if enabled and not closing and not entry.queued and #dirty<1024 then
@@ -801,7 +801,8 @@ local function remove(o)
     last.index=f.index
     items[#items]=nil
 end
-local function add(o)
+local refresh
+local function add(o,initial)
     if closing or live[o] then return end
     local keys
     if o:IsA("TextLabel") or o:IsA("TextButton") then keys={"Text"}
@@ -823,9 +824,9 @@ local function add(o)
     if build and #keys==1 then
         local field=f.fields[1]
         f.listener=o:GetPropertyChangedSignal(field.key):Connect(function()
-            if live[o]==f and o[field.key]~=field.output then enqueue(f) end
+            if live[o]==f and o[field.key]~=field.output then refresh(f) end
         end)
-        enqueue(f)
+        if initial then enqueue(f) else refresh(f) end
     end
 end
 local function visible(o)
@@ -865,6 +866,24 @@ local function apply(o,f)
     o[f.key]=result
     return 1
 end
+local updating=false
+local attempts=0
+refresh=function(entry)
+    if not enabled or closing then return end
+    local field=entry.fields[1]
+    if updating or attempts>=192 or field.immediate==frame then
+        enqueue(entry)
+        return
+    end
+    attempts=attempts+1
+    field.immediate=frame
+    -- A click may arrive after the render pass has already handled this label.
+    field.frame=nil
+    updating=true
+    local ok=pcall(apply,entry.obj,field)
+    updating=false
+    if not ok then enqueue(entry) end
+end
 local links={}
 local function connect(signal,fn)
     table.insert(links,signal:Connect(fn))
@@ -885,7 +904,7 @@ connect(player.ChildAdded,function(o)
     end
 end)
 local function caption()
-    button.Text=enabled and "Перевод   •   ВКЛ" or "Перевод   •   ВЫКЛ"
+    button.Text=enabled and "RU 2.2   •   ВКЛ" or "RU 2.2   •   ВЫКЛ"
     button.TextColor3=enabled and Color3.fromRGB(108,242,189) or Color3.fromRGB(255,157,150)
     border.Color=button.TextColor3
 end
@@ -917,6 +936,7 @@ table.insert(scan,gui)
 local tick
 local function step()
     frame=frame+1
+    attempts=0
     if enabled then
         local untilTime=os.clock()+0.0015
         for _=1,math.min(160,#dirty) do
@@ -933,7 +953,7 @@ local function step()
             local o=table.remove(scan)
             if not o then break end
             if o.Parent and (o:IsDescendantOf(gui) or o:IsDescendantOf(workspace) or o==gui or o==workspace or (pack and (o==pack or o:IsDescendantOf(pack)))) then
-                add(o)
+                add(o,true)
                 for _,child in ipairs(o:GetChildren()) do table.insert(scan,child) end
             end
             if os.clock()>=deadline then break end
@@ -974,7 +994,9 @@ function api.stop()
     scan={}
 end
 tick=render:Connect(function()
+    updating=true
     local ok,err=pcall(step)
+    updating=false
     if not ok then
         warn("[Calamity RU] "..tostring(err))
         api.stop()
@@ -982,5 +1004,5 @@ tick=render:Connect(function()
         if env.TranslateRU==api then env.TranslateRU=nil end
     end
 end)
-api.version="2.1"
+api.version="2.2"
 return api
