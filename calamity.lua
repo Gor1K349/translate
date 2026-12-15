@@ -3,10 +3,10 @@ if game.PlaceId ~= 86116326628319 then return warn("Calamity: wrong place") end
 local env = getgenv()
 local gui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
 local old=env.TranslateRU
-if old and old.version=="2.2" and old.enable() then return old end
+if old and old.version=="2.3" and old.enable() then return old end
 if old then
     old.stop()
-    if old.version=="2.0" or old.version=="2.1" or old.version=="2.2" then
+    if old.version=="2.0" or old.version=="2.1" or old.version=="2.2" or old.version=="2.3" then
         repeat task.wait() until env.TranslateRU~=old
         if env.TranslateRU then return env.TranslateRU end
     end
@@ -904,13 +904,68 @@ connect(player.ChildAdded,function(o)
     end
 end)
 local function caption()
-    button.Text=enabled and "RU 2.2   •   ВКЛ" or "RU 2.2   •   ВЫКЛ"
+    button.Text=enabled and "RU 2.3   •   ВКЛ" or "RU 2.3   •   ВЫКЛ"
     button.TextColor3=enabled and Color3.fromRGB(108,242,189) or Color3.fromRGB(255,157,150)
     border.Color=button.TextColor3
 end
+-- Include textless backdrop screens, which don't appear in text dumps.
+local menu=Instance.new("TextButton")
+menu.Name="ToggleGameUI"
+menu.AnchorPoint=button.AnchorPoint
+menu.Position=UDim2.new(1,-14,0,64)
+menu.Size=button.Size
+menu.Font=button.Font
+menu.TextSize=14
+menu.BackgroundColor3=button.BackgroundColor3
+menu.BorderSizePixel=0
+menu.TextColor3=Color3.fromRGB(176,216,255)
+menu.Text="Скрыть меню  ·  F8"
+local rounded=Instance.new("UICorner")
+rounded.CornerRadius=corner.CornerRadius
+rounded.Parent=menu
+menu.Parent=panel
+local hidden=false
+local screens={}
+local function conceal(o)
+    if not hidden or o==panel or not o:IsA("ScreenGui") or screens[o]
+        or o.Name=="TranslationDiagnostics" or o.Name=="TouchGui" then return end
+    local state={enabled=o.Enabled}
+    screens[o]=state
+    state.link=o:GetPropertyChangedSignal("Enabled"):Connect(function()
+        if hidden and screens[o]==state and o.Enabled then
+            state.enabled=true
+            o.Enabled=false
+        end
+    end)
+    if o.Enabled then o.Enabled=false end
+end
+local function release(o)
+    local state=screens[o]
+    if not state then return end
+    screens[o]=nil
+    state.link:Disconnect()
+    if state.enabled then o.Enabled=true end
+end
+local function restore()
+    hidden=false
+    for o in pairs(screens) do release(o) end
+    menu.Text="Скрыть меню  ·  F8"
+end
+local function toggleMenu()
+    if closing then return end
+    if hidden then restore() return end
+    hidden=true
+    for _,o in ipairs(gui:GetChildren()) do conceal(o) end
+    menu.Text="Вернуть меню  ·  F8"
+end
+connect(gui.DescendantAdded,conceal)
+connect(gui.DescendantRemoving,release)
+connect(menu.Activated,toggleMenu)
 local input=game:GetService("UserInputService")
 connect(input.InputBegan,function(key)
-    if not closing and key.KeyCode==Enum.KeyCode.RightShift and not input:GetFocusedTextBox() then
+    if closing or input:GetFocusedTextBox() then return end
+    if key.KeyCode==Enum.KeyCode.F8 then toggleMenu()
+    elseif key.KeyCode==Enum.KeyCode.RightShift then
         panel.Enabled=not panel.Enabled
     end
 end)
@@ -990,6 +1045,7 @@ function api.stop()
         if e.listener then e.listener:Disconnect() end
     end
     dirty={}
+    restore()
     panel:Destroy()
     scan={}
 end
@@ -1004,5 +1060,5 @@ tick=render:Connect(function()
         if env.TranslateRU==api then env.TranslateRU=nil end
     end
 end)
-api.version="2.2"
+api.version="2.3"
 return api
