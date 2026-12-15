@@ -3,10 +3,10 @@ if game.PlaceId ~= 86116326628319 then return warn("Calamity: wrong place") end
 local env = getgenv()
 local gui = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
 local old=env.TranslateRU
-if old and old.version=="2.0" and old.enable() then return old end
+if old and old.version=="2.1" and old.enable() then return old end
 if old then
     old.stop()
-    if old.version=="2.0" then
+    if old.version=="2.0" or old.version=="2.1" then
         repeat task.wait() until env.TranslateRU~=old
         if env.TranslateRU then return env.TranslateRU end
     end
@@ -741,7 +741,7 @@ local function translate(s)
         elseif links then out="Звенья: "..links
         elseif t:match("^CURSE %d+$") then out=t:gsub("CURSE","Уровень")
         elseif t:match("^LINEAGE <") then
-            out=t:gsub("LINEAGE","Родословная"):gsub("STATS","Статы"):gsub("CURSE POINTS","Очки проклятия"):gsub("VOWS","Обеты")
+            out=t:gsub("LINEAGE","Род"):gsub("STATS","Статы"):gsub("CURSE POINTS","Очки проклятия"):gsub("VOWS","Обеты")
         elseif t:match("^Points:") then
             out=t:gsub("Points:","Осталось очков:"):gsub(" left of "," из "):gsub("flaws up to","недостатки до"):gsub("a level","за уровень"):gsub("Cap (%d+) at Special Grade","Предел на особом ранге — %1")
         elseif t:match("^Sworn vows:") then
@@ -779,14 +779,23 @@ border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 border.Parent = button
 
 -- No text writes in game events. One bounded worker owns all edits.
-local heartbeat=game:GetService("RunService").Heartbeat
+local render=game:GetService("RunService").PreRender
 local live,items={},{}
 local cursor=1
 local enabled,closing=true,false
+-- Only Build Maker needs the pre-render fast path. Signals never write text.
+local dirty={}
+local function enqueue(entry)
+    if enabled and not closing and not entry.queued and #dirty<1024 then
+        entry.queued=true
+        dirty[#dirty+1]=entry
+    end
+end
 local function remove(o)
     local f=live[o]
     if not f then return end
     live[o]=nil
+    if f.listener then f.listener:Disconnect() end
     local last=items[#items]
     items[f.index]=last
     last.index=f.index
@@ -801,14 +810,23 @@ local function add(o)
     elseif o:IsA("Tool") then keys={"ToolTip"}
     else return end
     local p=o
+    local build=false
     while p do
         if p==panel or p.Name=="TranslationDiagnostics" or p.Name:lower():find("chat",1,true) then return end
+        if p.Name=="BuildMaker" then build=true end
         p=p.Parent
     end
     local f={obj=o,index=#items+1,fields={}}
     for _,k in ipairs(keys) do table.insert(f.fields,{key=k}) end
     items[f.index]=f
     live[o]=f
+    if build and #keys==1 then
+        local field=f.fields[1]
+        f.listener=o:GetPropertyChangedSignal(field.key):Connect(function()
+            if live[o]==f and o[field.key]~=field.output then enqueue(f) end
+        end)
+        enqueue(f)
+    end
 end
 local function visible(o)
     local node=o
@@ -819,6 +837,7 @@ local function visible(o)
     end
     return true
 end
+local frame=0
 local function apply(o,f)
     local raw=o[f.key]
     if not enabled then
@@ -829,19 +848,19 @@ local function apply(o,f)
         return 0
     end
     if raw==f.output or raw==f.last then return 0 end
-    -- If the game restores exactly the original, yield ownership until the text changes.
+    if f.frame==frame then return 0 end
+    f.frame=frame
+    local result
     if raw==f.source then
-        f.source,f.output,f.last=nil,nil,raw
-        return 0
+        result=f.output
+    else
+        result=translate(raw)
+        if result==raw then
+            f.source,f.output,f.last=nil,nil,raw
+            return 0
+        end
     end
-    f.source,f.output=nil,nil
-    f.last=raw
-    local result=translate(raw)
-    if result==raw then return 0 end
-    local now=os.clock()
-    if not f.since or now-f.since>=1 then f.since,f.count=now,0 end
-    if f.count>=4 then f.last=nil return 0 end
-    f.count=f.count+1
+    f.last=nil
     f.source,f.output=raw,result
     o[f.key]=result
     return 1
@@ -870,6 +889,12 @@ local function caption()
     button.TextColor3=enabled and Color3.fromRGB(108,242,189) or Color3.fromRGB(255,157,150)
     border.Color=button.TextColor3
 end
+local input=game:GetService("UserInputService")
+connect(input.InputBegan,function(key)
+    if not closing and key.KeyCode==Enum.KeyCode.RightShift and not input:GetFocusedTextBox() then
+        panel.Enabled=not panel.Enabled
+    end
+end)
 local remaining=0
 function api.enable()
     if closing then return false end
@@ -891,6 +916,17 @@ if pack then table.insert(scan,pack) end
 table.insert(scan,gui)
 local tick
 local function step()
+    frame=frame+1
+    if enabled then
+        local untilTime=os.clock()+0.0015
+        for _=1,math.min(160,#dirty) do
+            local e=table.remove(dirty)
+            if not e then break end
+            e.queued=false
+            if live[e.obj]==e and visible(e.obj) then apply(e.obj,e.fields[1]) end
+            if os.clock()>=untilTime then break end
+        end
+    end
     local deadline=os.clock()+0.0015
     if enabled then
         for _=1,64 do
@@ -930,10 +966,14 @@ function api.stop()
     enabled,closing=false,true
     remaining=#items
     for _,link in ipairs(links) do link:Disconnect() end
+    for _,e in ipairs(items) do
+        if e.listener then e.listener:Disconnect() end
+    end
+    dirty={}
     panel:Destroy()
     scan={}
 end
-tick=heartbeat:Connect(function()
+tick=render:Connect(function()
     local ok,err=pcall(step)
     if not ok then
         warn("[Calamity RU] "..tostring(err))
@@ -942,5 +982,5 @@ tick=heartbeat:Connect(function()
         if env.TranslateRU==api then env.TranslateRU=nil end
     end
 end)
-api.version="2.0"
+api.version="2.1"
 return api
