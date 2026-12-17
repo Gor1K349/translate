@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.2.0 / generated from src/*.luau
+-- Calamity Obsidian 1.3.0 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -6,13 +6,13 @@ local State = {}
 State.defaults = {
     enabled=true, distance=1500, style='Corners', color='#B65353', thickness=2,
     textColor='#E4E4E4', syncColor=true, font='Code', fontSize=14,
-    players=true, npc=false, items=false, quest=false, hostile=false, curses=false, zones=false,
+    players=true, npc=false, items=false, quest=false, bosses=false, hostile=false, curses=false, zones=false,
     fill=0.65, names=true, distances=true, fovEnabled=false, fov=80,
     fog='Game', fogStart=0, fogEnd=1000, translate=false, online=false,
     hotkey='RightShift', tab='ESP', width=800, height=560, x=100, y=80,
     profile='default', bindings={}, bindingCategory='items', bindingPath='', bindingName='', objectSearch='',
     targetSearch='', onlySelected=false, selectedTargets={},
-    health=false,
+    levels=true, health=false,
 }
 function State.new()
     local env=(getgenv and getgenv()) or _G
@@ -25,7 +25,7 @@ function State.new()
         local default=State.defaults[k]
         assert(typeof(v)==typeof(default),'Invalid setting type: '..k)
         if typeof(v)=='number' then assert(v==v and math.abs(v)<1e8,'Invalid number') end
-        local options={style={'Box','Corners','Highlight'},font={'Code','Gotham','Arial','SourceSansBold'},fog={'Game','Off','Custom'},bindingCategory={'items','quest','npc','hostile','curses','zones'},tab={'ESP','Мир','Перевод','Объекты','Настройки'}}
+        local options={style={'Box','Corners','Highlight'},font={'Code','Gotham','Arial','SourceSansBold'},fog={'Game','Off','Custom'},bindingCategory={'items','quest','npc','hostile','bosses','curses','zones'},tab={'ESP','Мир','Перевод','Объекты','Настройки'}}
         if options[k] then assert(table.find(options[k],v),'Invalid option: '..k) end
         if k=='hotkey' then assert(pcall(function() return Enum.KeyCode[v] end),'Invalid hotkey') end
         if k=='color' or k=='textColor' then assert(v:match('^#%x%x%x%x%x%x$'),'Expected #RRGGBB') end
@@ -361,6 +361,7 @@ modules['Target'] = function()
 -- Measured in Calamity universe 10771959469, place 92364864530407 v1304.
 -- Provenance: local/scan-summary.json. No script modules are required from the game.
 local Target={universeId=10771959469,measuredVersion=1304}
+Target.actionOriginal=setmetatable({},{__mode='k'})
 Target.prompts=setmetatable({},{__mode='kv'})
 Target.roots={
     {'Dropped','items'},{'HealthPacks','items'},{'PickupClient','items'},
@@ -393,8 +394,18 @@ function Target.name(o)
     if h and h.DisplayName~='' then return h.DisplayName end
     return o.Name
 end
+-- Gate IDs and BossBack keys from v1304. Require a living rig, never a gate.
+local bossIds={choso=true,hanami=true,jogo=true,naoya=true,yuta=true,toji=true}
 function Target.classify(o)
     if game.GameId~=Target.universeId then return nil end
+    local rig=o:FindFirstChildWhichIsA('Humanoid')
+    if rig and rig.Health>0 and o.Name~='MistGate' then
+        local id=o:GetAttribute('Boss')
+        local name=Target.name(o)
+        if id==true or (type(id)=='string' and id~='') or bossIds[name:lower()] or bossIds[o.Name:lower()] then
+            return 'bosses',name,'living rig / Boss or exact boss ID'
+        end
+    end
     for _,spec in ipairs(Target.roots) do
         local root=Target.resolve(spec[1])
         if root and o:IsDescendantOf(root) then return spec[2],Target.name(o),'container:'..spec[1] end
@@ -425,7 +436,8 @@ function Target.classify(o)
     if p and p.Parent then
         if p.Enabled then
             local names={['Pick herbs']='Травы',['Pick mushrooms']='Грибы',['Cut bamboo']='Бамбук'}
-            if names[p.ActionText] then return 'items',names[p.ActionText],'prompt:'..p.ActionText end
+            local action=Target.actionOriginal[p] or p.ActionText
+            if names[action] then return 'items',names[action],'prompt:'..p.ActionText end
         end
     end
     return nil
@@ -473,7 +485,7 @@ end
 modules['TargetPicker'] = function()
 local Selection=import('Selection')
 local TargetPicker={}
-local names={players='Игрок',npc='NPC',hostile='Агро NPC',quest='Квест',items='Предмет',curses='Проклятие',zones='Место'}
+local names={bosses='Босс',players='Игрок',npc='NPC',hostile='Агро NPC',quest='Квест',items='Предмет',curses='Проклятие',zones='Место'}
 function TargetPicker.new(parent,state,ctx,registry,selection)
     local ui=ctx.ui
     local section=ui:section(parent,'ВЫБОР КОНКРЕТНЫХ ЦЕЛЕЙ')
@@ -556,15 +568,18 @@ function TargetPicker.new(parent,state,ctx,registry,selection)
                 local check=ui:make('Frame',{Position=UDim2.fromOffset(7,8),Size=UDim2.fromOffset(14,14),BackgroundColor3=ui.colors.bg,BorderSizePixel=0,ZIndex=54},b)
                 ui:stroke(check)
                 local mark=ui:make('TextLabel',{BackgroundTransparency=1,Size=UDim2.fromScale(1,1),Text='',TextSize=14,Font=Enum.Font.SourceSansBold,TextColor3=ui.colors.text,ZIndex=55},check)
-                widget={button=b,check=check,mark=mark,key=key}; picker.widgets[key]=widget
+                local caption=ui:label(b,'',13)
+                caption.Position=UDim2.fromOffset(30,0); caption.Size=UDim2.new(1,-40,1,0)
+                caption.TextTruncate=Enum.TextTruncate.AtEnd; caption.ZIndex=54
+                widget={caption=caption,button=b,check=check,mark=mark,key=key}; picker.widgets[key]=widget
                 function widget.release() for _,c in ipairs(rowConnections) do c:Disconnect() end; table.clear(rowConnections) end
                 rowScope:connect(b.MouseEnter,function() ctx.tooltip.Text=widget.tip or ''; ctx.tooltip.Visible=true end)
                 rowScope:connect(b.MouseLeave,function() ctx.tooltip.Visible=false end)
             end
             widget.tip=row.path
-            widget.button.Text='       '..row.label; widget.button.LayoutOrder=order
+            widget.caption.Text=row.label; widget.button.LayoutOrder=order
             widget.button.Active=not row.disabled; widget.button.Selectable=not row.disabled
-            widget.button.TextColor3=row.disabled and ui.colors.muted or ui.colors.text
+            widget.caption.TextColor3=row.disabled and ui.colors.muted or ui.colors.text
         end
         for key,widget in pairs(picker.widgets) do
             if not keep[key] then widget.release(); widget.button:Destroy(); picker.widgets[key]=nil end
@@ -640,7 +655,7 @@ end
 modules['Registry'] = function()
 local Target=import('Target')
 local Registry={}
-Registry.categories={'items','quest','npc','hostile','curses','zones'}
+Registry.categories={'items','quest','npc','hostile','bosses','curses','zones'}
 function Registry.new(state,ctx,selection)
     local players=game:GetService('Players')
     local self={targets={},candidates={},count=0,scanning=false,alive=true}
@@ -694,7 +709,7 @@ function Registry.new(state,ctx,selection)
         refreshRoots()
         local targets={}
         for _,p in ipairs(players:GetPlayers()) do
-            if p~=players.LocalPlayer and p.Character and p.Character.Parent then targets[p.Character]={category='players',name=p.DisplayName..' (@'..p.Name..')',selectionKey=selection:key(p.Character,p)} end
+            if p~=players.LocalPlayer and p.Character and p.Character.Parent then targets[p.Character]={category='players',level=p:GetAttribute('Level'),name=p.DisplayName..' (@'..p.Name..')',selectionKey=selection:key(p.Character,p)} end
         end
         for o in pairs(self.candidates) do
             if not o.Parent or not o:IsDescendantOf(workspace) then self.candidates[o]=nil
@@ -711,7 +726,7 @@ function Registry.new(state,ctx,selection)
             end
         end
         self.targets=targets; self.count=0
-        for object,target in pairs(targets) do target.humanoid=object:FindFirstChildWhichIsA('Humanoid'); self.count+=1 end
+        for object,target in pairs(targets) do target.humanoid=object:FindFirstChildWhichIsA('Humanoid') or (target.category~='players' and target.category~='items' and target.category~='zones' and object:FindFirstChildWhichIsA('Humanoid',true)); self.count+=1 end
     end
     function self:bind(o,category,name)
         assert(table.find(Registry.categories,category),'Invalid category')
@@ -754,14 +769,14 @@ function ESP.new(state,ctx,registry,selection)
     local root=Instance.new('ScreenGui'); root.Name='ObsidianESP'; root.IgnoreGuiInset=true; root.ResetOnSpawn=false; root.DisplayOrder=2900; root.Parent=ctx.gui.Parent
     local highlights=Instance.new('Folder'); highlights.Name='ObsidianLocalHighlights'; highlights.Parent=workspace
     local style,revision={},0
-    local styleKeys={color=true,textColor=true,syncColor=true,thickness=true,style=true,fill=true,font=true,fontSize=true,names=true,distances=true,health=true}
+    local styleKeys={color=true,textColor=true,syncColor=true,thickness=true,style=true,fill=true,font=true,fontSize=true,names=true,distances=true,levels=true,health=true}
     local function refreshStyle()
         local v=state.values
         local ok,tint=pcall(Color3.fromHex,v.color); style.color=ok and tint or Color3.fromHex('B65353')
         local textOK,textColor=pcall(Color3.fromHex,v.textColor); style.textColor=v.syncColor and style.color or (textOK and textColor or Color3.new(1,1,1))
         style.thickness=math.clamp(v.thickness,1,6); style.mode=v.style
         style.fill=math.clamp(v.fill,0,1); style.font=Enum.Font[v.font] or Enum.Font.Code; style.fontSize=math.clamp(v.fontSize,10,30)
-        style.names=v.names; style.distances=v.distances; style.health=v.health
+        style.names=v.names; style.distances=v.distances; style.health=v.health; style.levels=v.levels
         revision+=1
     end
     refreshStyle()
@@ -833,6 +848,9 @@ function ESP.new(state,ctx,registry,selection)
             e.lastW=w; e.lastH=h
         end
         local name=style.names and target.name or nil
+        if style.levels and type(target.level)=='number' then
+            name=(name and name..'  ' or '')..'Ур. '..tostring(target.level)
+        end
         local distanceText=style.distances and string.format('[ %.0f studs ]',distance) or nil
         local healthText
         local humanoid=target.humanoid
@@ -926,7 +944,37 @@ return World
 end
 modules['Translate'] = function()
 local Translate={}
+local Target=import('Target')
 local dictionary={play='Играть',settings='Настройки',close='Закрыть',open='Открыть',shop='Магазин',inventory='Инвентарь',back='Назад',cancel='Отмена',confirm='Подтвердить',claim='Забрать',rewards='Награды',equip='Надеть',unequip='Снять',buy='Купить',sell='Продать',quests='Задания',resume='Продолжить',leave='Выйти',skip='Пропустить',loading='Загрузка',yes='Да',no='Нет',retry='Повторить',talk='Говорить',interact='Взаимодействовать'}
+local extra={
+    pickherbs='Собрать травы',pickmushrooms='Собрать грибы',cutbamboo='Срубить бамбук',loot='Обыскать',
+    curseexorcised='Проклятие изгнано',checktheshrineonthenorthroad='Проверь святилище на северной дороге',
+    thevalley='Долина',uneasy='Тревога',finishthem='Добей их',thewatchisdonewithyou='Стража прекратила погоню',
+    hungry='Голод', ['yourhungerislow.']='Ты голоден.',downfortheround='Выбыл до конца раунда',
+    hit='Удар',heavy='Тяжёлый удар',dash='Рывок',block='Блок',feint='Финт',target='Цель',sense='Чутьё',
+    run='Бег',crouch='Присесть',output='Мощность',charge='Заряд',draw='Достать',lift='Поднять',grip='Захват',
+    cam='Камера',worm='Червь',cursedenergy='Проклятая энергия',returningtothemenu='Возврат в меню',almostthere='Почти готово',
+    age='Возраст',race='Раса',human='Человек',grade='Ранг',curse='Проклятие',stats='Параметры',strength='Сила',
+    defense='Защита',agility='Ловкость',intelligence='Интеллект',barrier='Барьер',reserves='Запасы',
+    mainability='Основная способность',shrine='Святилище',moves='Приёмы',dismantle='Рассечение',web='Паутина',
+    cleave='Разрубание',skills='Навыки',energy='Энергия',pearl='Жемчуг',health='Здоровье',stamina='Выносливость',
+    cursepoints='Очки проклятия',spentontheskilltreetab='Тратятся в дереве навыков',body='Тело',yourattributes='Твои параметры',
+    cursedtechnique='Проклятая техника',blackflash='Чёрная вспышка',onacritical='При критическом ударе',
+    journal='Журнал',menu='Меню',crafting='Создание',party='Группа',["you'rebeinghunted"]='На тебя охотятся',
+    accept='Принять',decline='Отказаться',continue='Продолжить',attack='Атака',quest='Задание',mission='Миссия',
+    use='Использовать',drop='Выбросить',take='Взять',collect='Собрать',talkto='Поговорить с',exit='Выйти'
+}
+function Translate.lookup(source)
+    local key=source:lower():gsub('%s+','')
+    local value=dictionary[key] or extra[key]
+    if value then return value end
+    local count=key:match('^([%d,]+)studs$')
+    if count then return count..' студ.' end
+    for _,pair in ipairs({{'grade','Ранг'},{'curse','Проклятие'},{'bar','Панель'},{'level','Уровень'},{'cap','Предел'}}) do
+        local n=key:match('^'..pair[1]..'(%d+)$')
+        if n then return pair[2]..' '..n end
+    end
+end
 function Translate.new(state,ctx)
     local self={alive=true,cache={},original=setmetatable({},{__mode='k'}),applied=setmetatable({},{__mode='k'}),queue={},pending={},requests=0,errors=0}
     local playerGui=game:GetService('Players').LocalPlayer.PlayerGui
@@ -934,24 +982,45 @@ function Translate.new(state,ctx)
     local function own(o) return o:GetAttribute('ObsidianOwned')==true or o:IsDescendantOf(ctx.gui) or o:FindFirstAncestor('ObsidianESP')~=nil end
     local function apply(o)
         if not self.alive or not state:get('translate') or not o.Parent or own(o) then return end
-        local source=o.Text
+        local prompt=o:IsA('ProximityPrompt')
+        local prop=prompt and 'ActionText' or 'Text'
+        local source=o[prop]
         if self.applied[o]==source then return end
+        if prompt then Target.actionOriginal[o]=source end
         self.original[o]=source; self.applied[o]=nil
         if source=='' or #source>1400 or not source:find('%a') then return end
-        local translated=dictionary[source:lower()] or self.cache[source]
-        if translated then self.applied[o]=translated; o.Text=translated
-        elseif state:get('online') and not o.RichText and not self.pending[source] then self.pending[source]=true; table.insert(self.queue,source) end
+        local function segment(part)
+            local left,body,right=part:match('^(%s*)(.-)(%s*)$')
+            if not body:find('%a%a') and not body:find('%a%s+%a') then return part end
+            local value=Translate.lookup(body) or self.cache[body]
+            if value then return left..value..right end
+            if state:get('online') and not self.pending[body] and #self.queue<400 then
+                self.pending[body]=true; table.insert(self.queue,body)
+            end
+            return part
+        end
+        local translated
+        if not prompt and o.RichText and source:find('<',1,true) then
+            local parts={}; local pos=1
+            for first,tag,last in source:gmatch('()(<[^>]+>)()') do
+                table.insert(parts,segment(source:sub(pos,first-1))); table.insert(parts,tag); pos=last
+            end
+            table.insert(parts,segment(source:sub(pos))); translated=table.concat(parts)
+        else translated=segment(source) end
+        if translated~=source then self.applied[o]=translated; o[prop]=translated end
     end
     local watched=setmetatable({},{__mode='k'})
     local function watch(o)
-        if not self.alive or not o.Parent or watched[o] or own(o) or not (o:IsA('TextLabel') or o:IsA('TextButton')) then return end
+        if not self.alive or not o.Parent or watched[o] or own(o) or not (o:IsA('TextLabel') or o:IsA('TextButton') or o:IsA('ProximityPrompt')) then return end
         watched[o]=true
-        ctx:connect(o:GetPropertyChangedSignal('Text'),function() apply(o) end)
+        ctx:connect(o:GetPropertyChangedSignal(o:IsA('ProximityPrompt') and 'ActionText' or 'Text'),function() apply(o) end)
         apply(o)
     end
     function self:restore()
         for o,text in pairs(self.original) do
-            if o.Parent and self.applied[o] and o.Text==self.applied[o] then o.Text=text end
+            local prop=o:IsA('ProximityPrompt') and 'ActionText' or 'Text'
+            if o.Parent and self.applied[o] and o[prop]==self.applied[o] then o[prop]=text end
+            Target.actionOriginal[o]=nil
         end
         self.original=setmetatable({},{__mode='k'}); self.applied=setmetatable({},{__mode='k'})
     end
@@ -962,7 +1031,7 @@ function Translate.new(state,ctx)
         for i,o in ipairs(workspace:GetDescendants()) do if not self.alive then return end; watch(o); if i%800==0 then task.wait() end end
         while self.alive do
             task.wait(0.4)
-            if state:get('translate') and state:get('online') and #self.queue>0 then
+            if self.alive and state:get('translate') and state:get('online') and #self.queue>0 then
                 local text=table.remove(self.queue,1)
                 local ok,result=pcall(function()
                     local url='https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ru&dt=t&q='..http:UrlEncode(text)
@@ -976,13 +1045,18 @@ function Translate.new(state,ctx)
                     local value=table.concat(out); assert(value~='' and utf8.len(value),'Invalid translation'); return value
                 end)
                 self.requests+=1; self.pending[text]=nil
-                if ok then self.cache[text]=result
-                else self.errors+=1; self.lastError=tostring(result); task.wait(3) end
-                if self.alive and state:get('translate') then for o,source in pairs(self.original) do if source==text and o.Parent then apply(o) end end end
+                if ok then self.cache[text]=result; self.lastError=nil
+                else self.errors+=1; self.lastError=tostring(result); task.wait(self.lastError:find('429',1,true) and 60 or 5) end
+                if self.alive and state:get('translate') and state:get('online') then for o,source in pairs(self.original) do if source:find(text,1,true) and o.Parent then
+                    local prop=o:IsA('ProximityPrompt') and 'ActionText' or 'Text'
+                    if self.applied[o] and o[prop]==self.applied[o] then o[prop]=source end
+                    apply(o)
+                end end end
             end
         end
     end)
     state:subscribe(function(k)
+        if (k=='translate' or k=='online') and not state:get(k) then table.clear(self.pending); table.clear(self.queue) end
         if k=='translate' then
             if not state:get('translate') then self:restore()
             else for o in pairs(watched) do apply(o) end end
@@ -1020,7 +1094,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.2.0'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.3.0'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
@@ -1047,11 +1121,12 @@ ui:slider(main,'Толщина 2D-линий','thickness',1,6,1)
 ui:slider(main,'Прозрачность заливки','fill',0,1,0.05)
 local note=ui:label(main,'Highlight: толщина контура задаётся движком.',12); note.TextColor3=ui.colors.muted
 local categories=ui:section(p,'КАТЕГОРИИ')
-for _,spec in ipairs({{'Игроки','players'},{'Предметы / ресурсы','items'},{'Квестовые NPC (привязки)','quest'},{'Нейтральные NPC','npc'},{'Агро NPC (KaisenAggro > 0)','hostile'},{'Проклятия / сферы','curses'},{'Места с проклятиями','zones'}}) do ui:toggle(categories,spec[1],spec[2],true) end
+for _,spec in ipairs({{'Игроки','players'},{'Предметы / ресурсы','items'},{'Квестовые NPC (привязки)','quest'},{'Нейтральные NPC','npc'},{'Агро NPC (KaisenAggro > 0)','hostile'},{'Боссы','bosses'},{'Проклятия / сферы','curses'},{'Места с проклятиями','zones'}}) do ui:toggle(categories,spec[1],spec[2],true) end
 api.targetPicker=TargetPicker.new(p,state,ctx,registry,selection)
 local typography=ui:section(p,'ПОДПИСИ')
 ui:toggle(typography,'Имена / ники','names',true)
 ui:toggle(typography,'Расстояние','distances',true)
+ui:toggle(typography,'Уровень игрока','levels',true)
 ui:toggle(typography,'HP: текущее / максимум','health',true)
 ui:dropdown(typography,'Шрифт','font',{'Code','Gotham','Arial','SourceSansBold'})
 ui:slider(typography,'Размер шрифта','fontSize',10,30,1)
@@ -1073,9 +1148,23 @@ p=ctx:tab('Перевод')
 local translation=ui:section(p,'EN → RU / ЖИВОЙ ТЕКСТ')
 ui:toggle(translation,'Включить перевод','translate')
 ui:toggle(translation,'Онлайн-перевод Google','online')
+local translationStatus=ui:label(translation,'',13)
+task.spawn(function()
+    while api.alive do
+        local status='Перевод выключен'
+        if state:get('translate') then
+            status='Словарь EN → RU'
+            if state:get('online') then
+                status..=translator.lastError and (translator.lastError:find('429',1,true) and ' / Google: лимит 429, пауза 60 с' or ' / Google: ошибка запроса') or (' / Google: в очереди '..#translator.queue)
+            end
+        end
+        translationStatus.Text=status
+        task.wait(1)
+    end
+end)
 local privacy=ui:label(translation,'Онлайн: английские строки GUI отправляются Google. Может включать чат. TextBox не читается. Без онлайн работает встроенный словарь.',13)
 privacy.TextWrapped=true; privacy.Size=UDim2.new(1,0,0,68)
-local translationHelp=ui:label(translation,'Исходный текст восстанавливается при выключении. RichText переводится только словарём, чтобы сохранить разметку.',12)
+local translationHelp=ui:label(translation,'Исходный текст восстанавливается при выключении. Разметка сохраняется. Словарь работает и для подсказок действий.',12)
 translationHelp.TextWrapped=true; translationHelp.Size=UDim2.new(1,0,0,48)
 p=ctx:tab('Объекты')
 local bindings=ui:section(p,'ПРИВЯЗКИ CALAMITY')
