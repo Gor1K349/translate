@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.3.3 / generated from src/*.luau
+-- Calamity Obsidian 1.4.0 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -13,11 +13,17 @@ State.defaults = {
     profile='default', bindings={}, bindingCategory='items', bindingPath='', bindingName='', objectSearch='',
     targetSearch='', onlySelected=false, selectedTargets={},
     levels=true, health=false,
+    lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
+    attackWarn=false,autoParry=false,captureHits=false,fightPlayers=false,fightRange=18,
+    leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
+    bind_lootRadar='—',bind_attackWarn='—',bind_autoParry='—',bind_buildView='—',
+    bind_enabled='—',bind_fullbright='—',bind_translate='—',bind_fovEnabled='—',bind_captureHits='—',
 }
 function State.new()
     local env=(getgenv and getgenv()) or _G
     local s={values=table.clone(State.defaults),listeners={},storage='session',error=nil}
     s.values.bindings={}
+    s.values.hitTimes={};s.values.buildBase={}
     s.values.selectedTargets={}
     function s:get(k) return self.values[k] end
     function s:set(k,v)
@@ -25,9 +31,25 @@ function State.new()
         local default=State.defaults[k]
         assert(typeof(v)==typeof(default),'Invalid setting type: '..k)
         if typeof(v)=='number' then assert(v==v and math.abs(v)<1e8,'Invalid number') end
-        local options={style={'Box','Corners','Highlight'},font={'Code','Gotham','Arial','SourceSansBold'},fog={'Game','Off','Custom'},bindingCategory={'items','quest','npc','hostile','bosses','curses','zones'},tab={'ESP','Мир','Перевод','Объекты','Настройки'}}
+        local options={style={'Box','Corners','Highlight'},font={'Code','Gotham','Arial','SourceSansBold'},fog={'Game','Off','Custom'},bindingCategory={'items','quest','npc','hostile','bosses','curses','zones'},tab={'ESP','Тактика','Билд','Бинды','Мир','Перевод','Объекты','Настройки'}}
         if options[k] then assert(table.find(options[k],v),'Invalid option: '..k) end
-        if k=='hotkey' then assert(pcall(function() return Enum.KeyCode[v] end),'Invalid hotkey') end
+        if k=='hotkey' or k:sub(1,5)=='bind_' then
+            if v~='—' or k=='hotkey' then
+                assert(Enum.KeyCode[v] and v~='Unknown' and v~='F' and v~='Escape','Reserved key')
+                for name,other in pairs(self.values) do
+                    if name~=k and (name=='hotkey' or name:sub(1,5)=='bind_') then assert(other~=v,'Duplicate key') end
+                end
+            end
+        end
+        if k=='hitTimes' or k=='buildBase' then
+            for id,n in pairs(v) do
+                assert(type(id)=='string' and type(n)=='number' and math.abs(n)<1e9)
+                if k=='hitTimes' then assert(id:match('^%d+$') and n>=1 and n<=30000) end
+            end
+        end
+        if k=='leadMs' then assert(v>=0 and v<=400) end
+        if k=='holdMs' then assert(v>=30 and v<=400) end
+        if k=='fightRange' then assert(v>=4 and v<=80) end
         if k=='color' or k=='textColor' then assert(v:match('^#%x%x%x%x%x%x$'),'Expected #RRGGBB') end
         if k=='selectedTargets' then for key,selected in pairs(v) do assert(type(key)=='string' and type(selected)=='boolean','Invalid selected target') end end
         self.values[k]=v
@@ -253,7 +275,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.2',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.0',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -326,10 +348,16 @@ function Window.new(state)
         if i.UserInputType~=Enum.UserInputType.Keyboard then return end
         if held[i.KeyCode] then return end; held[i.KeyCode]=true
         if ctx.captureKey then
-            if i.KeyCode~=Enum.KeyCode.Escape and i.KeyCode~=Enum.KeyCode.Unknown then state:set(ctx.captureKey,i.KeyCode.Name) end
+            if i.KeyCode~=Enum.KeyCode.Escape and i.KeyCode~=Enum.KeyCode.Unknown then
+                local name=i.KeyCode.Name
+                if name=='Backspace' and ctx.captureKey~='hotkey' then name='—' end
+                local ok=pcall(function() state:set(ctx.captureKey,name) end)
+                if not ok then ctx.notice='Клавиша занята или зарезервирована';ctx.noticeUntil=os.clock()+4 end
+            end
             if ctx.captureButton then ctx.captureButton.Text=state:get(ctx.captureKey) end
             ctx.captureKey=nil; ctx.captureButton=nil; return
         end
+        if not processed and ctx.onFeature and not input:GetFocusedTextBox() then ctx.onFeature(i.KeyCode.Name) end
         if not input:GetFocusedTextBox() and i.KeyCode.Name==state:get('hotkey') and (not processed or i.KeyCode==Enum.KeyCode.RightShift) then
             win.Visible=not win.Visible; ctx.tooltip.Visible=false
             if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end
@@ -1558,6 +1586,365 @@ end
 return Translate
 
 end
+modules['Tools'] = function()
+local Tools={}
+local Selection=import('Selection')
+local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
+local function finite(n) return type(n)=='number' and n==n and math.abs(n)<1e9 end
+function Tools.remaining(track,impact)
+    if not track.IsPlaying or track.Speed<=0 or track.Looped then return nil end
+    return (impact-track.TimePosition*1000)/track.Speed
+end
+local dirs={'впереди','справа впереди','справа','справа сзади','сзади','слева сзади','слева','слева впереди'}
+function Tools.direction(x,z)
+    return dirs[math.floor(math.atan2(x,-z)*4/math.pi+0.5)%8+1]
+end
+local stats={Level='Уровень',MaxHealth='Макс. HP',Strength='Сила',Defense='Защита',Agility='Ловкость',Intelligence='Интеллект',Barrier='Барьер',Reserves='Запасы',Output='Мощность',HealthScale='Множитель HP'}
+function Tools.snapshot(player,translator)
+    local t={}
+    for k,v in pairs(player:GetAttributes()) do
+        if finite(v) and (stats[k] or k:lower():find('stat',1,true)==1) then t[k]=v end
+    end
+    local h=player.Character and player.Character:FindFirstChildOfClass('Humanoid')
+    if not t.MaxHealth and h then t.MaxHealth=h.MaxHealth end
+    local gui=player:FindFirstChildOfClass('PlayerGui')
+    local tree=gui and gui:FindFirstChild('TreeScreen')
+    local root=tree and tree:FindFirstChild('Root')
+    local canvas=root and root:FindFirstChild('Canvas')
+    local graph=canvas and canvas:FindFirstChild('Tree')
+    local items=graph and graph:FindFirstChild('Items')
+    if items then
+        local count,learned=0,0
+        for _,node in ipairs(items:GetChildren()) do
+            local label=node:FindFirstChild('Label')
+            if label then
+                count=count+1
+                for _,o in ipairs(label:GetDescendants()) do
+                    if o:IsA('TextLabel') then
+                        local value=translator and translator.applied[o]==o.Text and translator.original[o] or o.Text
+                        if value:gsub('%s',''):lower()=='learned' or value=='Изучено' then learned=learned+1;break end
+                    end
+                end
+            end
+        end
+        if count>0 and learned>0 then t['Изучено видимых узлов']=learned;t['Узлов в дереве']=count end
+    end
+    return t
+end
+function Tools.report(t,base)
+    local lines,top,highest={},nil,0
+    for k,v in pairs(t) do
+        local delta=base and base[k] and v-base[k]
+        table.insert(lines,(stats[k] or k)..'  '..tostring(v)..(delta and delta~=0 and string.format('  (%+.2f)',delta) or ''))
+    end
+    table.sort(lines)
+    for _,k in ipairs({'Strength','Defense','Agility','Intelligence','Barrier','Reserves'}) do
+        if t[k] and t[k]>highest then top=k; highest=t[k] end
+    end
+    if top then table.insert(lines,1,'Наибольший показатель — '..stats[top]) end
+    if t.Level and t.MaxHealth and t.Level>0 then table.insert(lines,string.format('Макс. HP / уровень  %.2f',t.MaxHealth/t.Level)) end
+    if t.Output then table.insert(lines,'Чутьё · до 20 мощности осталось '..math.max(0,20-t.Output)) end
+    if #lines==0 then return 'Нет доступных характеристик' end
+    return table.concat(lines,'\n')
+end
+local binds={{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись атак'}}
+Tools.binds=binds
+function Tools.new(api)
+    local ctx,s,registry=api.window,api.state,api.registry
+    local ui=ctx.ui
+    local me=game:GetService('Players').LocalPlayer
+    local input=game:GetService('UserInputService')
+    local run=game:GetService('RunService')
+    local self={alive=true}
+    local focused=true
+    local function hud(name,x,y,w,h)
+        local f=ui:make('Frame',{Name=name,Visible=false,BackgroundColor3=ui.colors.bg,BackgroundTransparency=.14,BorderSizePixel=0,AnchorPoint=Vector2.new(x,0),Position=UDim2.new(x,x==1 and -12 or 0,y,0),Size=UDim2.fromOffset(w,h),ZIndex=1},ctx.gui)
+        ui:stroke(f)
+        local label=ui:label(f,'',14)
+        label.Position=UDim2.fromOffset(9,3); label.Size=UDim2.new(1,-18,1,-6); label.TextTruncate=Enum.TextTruncate.AtEnd
+        return f,label
+    end
+    local radar,lootTitle=hud('LootRadar',1,.20,245,165)
+    lootTitle.Size=UDim2.new(1,-18,0,22); lootTitle.TextColor3=Color3.fromHex('C49A58')
+    local rows={}
+    for i=1,6 do
+        local label=ui:label(radar,'',13); label.Position=UDim2.fromOffset(9,22*i+3)
+        label.Size=UDim2.new(1,-18,0,21); label.TextTruncate=Enum.TextTruncate.AtEnd; rows[i]=label
+    end
+    local alert,warning=hud('AttackIndicator',.5,.14,345,36)
+    warning.TextXAlignment=Enum.TextXAlignment.Center
+    local note,notice=hud('BindFeedback',.5,.07,320,30)
+    notice.TextXAlignment=Enum.TextXAlignment.Center
+    local untilTime=0
+    local function flash(t)
+        notice.Text=t; untilTime=os.clock()+2; note.Visible=true
+    end
+    local page=ctx:tab('Тактика')
+    local loot=ui:section(page,'LOOT RADAR')
+    ui:toggle(loot,'Радар добычи','lootRadar')
+    ui:slider(loot,'Радиус, studs','lootRange',25,5000,25)
+    ui:input(loot,'Название или редкость','lootFilter',nil,true)
+    ui:toggle(loot,'Включать проклятые сферы','lootOrbs')
+    local fight=ui:section(page,'АТАКИ И ПАРИРОВАНИЕ')
+    ui:toggle(fight,'Индикатор атак','attackWarn')
+    ui:toggle(fight,'AutoParry · блок F','autoParry')
+    ui:toggle(fight,'Учитывать игроков','fightPlayers')
+    ui:slider(fight,'Радиус, studs','fightRange',4,80,1)
+    ui:slider(fight,'Упреждение, мс','leadMs',0,400,5)
+    ui:slider(fight,'Держать F, мс','holdMs',30,400,5)
+    local status=ui:label(fight,'',13)
+    local train=ui:section(page,'КАЛИБРОВКА ПО ПОТЕРЕ HP')
+    ui:toggle(train,'Записывать атаки','captureHits')
+    local help=ui:label(train,'Получи одиночный удар рядом с противником. Проверь запись и подтверди её. Для каждого удара сохраняется позиция в анимации.',13)
+    help.TextWrapped=true; help.Size=UDim2.new(1,0,0,49)
+    local sample=ui:label(train,'Ожидание удара',13)
+    sample.TextTruncate=Enum.TextTruncate.AtEnd
+    local candidates,chosen={},1
+    local function show()
+        local c=candidates[chosen]
+        sample.Text=c and string.format('%d/%d · %s · %d мс · %s',chosen,#candidates,c.id,c.ms,c.name) or 'Нет подходящей анимации'
+    end
+    ui:button(train,'Следующая анимация',function() if #candidates>0 then chosen=chosen%#candidates+1; show() end end)
+    ui:button(train,'Подтвердить выбранный удар',function()
+        local c=candidates[chosen]
+        if not c then flash('Сначала запиши удар'); return end
+        local db=table.clone(s:get('hitTimes')); db[c.id]=c.ms; s:set('hitTimes',db)
+        flash('Сохранено · '..c.id..' / '..c.ms..' мс')
+    end)
+    ui:input(train,'ID анимации','manualId',function(t) return t:match('^%d+$') or (t=='' and '') end)
+    ui:input(train,'Момент удара, мс','manualTime',function(t) return t:match('^%d+$') or (t=='' and '') end)
+    ui:button(train,'Сохранить введённый тайминг',function()
+        local id,ms=s:get('manualId'),tonumber(s:get('manualTime'))
+        if not id:match('^%d+$') or not ms or ms<1 or ms>30000 then flash('Нужны ID и время от 1 до 30000 мс');return end
+        local db=table.clone(s:get('hitTimes')); db[id]=ms;s:set('hitTimes',db);flash('Сохранено · '..id)
+    end)
+    local saved=ui:label(train,'',13);saved.TextWrapped=true;saved.AutomaticSize=Enum.AutomaticSize.Y
+    ui:button(train,'Удалить тайминг по введённому ID',function()
+        local db=table.clone(s:get('hitTimes'));local id=s:get('manualId')
+        if not db[id] then flash('ID не найден');return end
+        db[id]=nil;s:set('hitTimes',db);flash('Удалено · '..id)
+    end)
+    local build=ctx:tab('Билд')
+    local box=ui:section(build,'BUILD ANALYZER')
+    local detail=ui:label(box,'',15);detail.TextWrapped=true;detail.AutomaticSize=Enum.AutomaticSize.Y
+    local function analyze()
+        local base=s:get('buildBase')
+        detail.Text=(next(base) and 'Сравнение с сохранённым билдом' or 'Текущие характеристики')..'\n\n'..Tools.report(Tools.snapshot(me,api.translator),base)
+    end
+    ui:button(box,'Запомнить текущий билд для сравнения',function() s:set('buildBase',Tools.snapshot(me,api.translator));analyze() end)
+    ui:button(box,'Сбросить сравнение',function() s:set('buildBase',{});analyze() end)
+    local keys=ctx:tab('Бинды')
+    local kb=ui:section(keys,'КЛАВИШИ · BACKSPACE ДЛЯ СБРОСА')
+    for _,b in ipairs(binds) do ui:hotkey(kb,b[2],'bind_'..b[1]) end
+    local function origin()
+        local ch=me.Character
+        local h=ch and ch:FindFirstChildOfClass('Humanoid')
+        return h and h.Health>0 and ch:FindFirstChild('HumanoidRootPart') or nil,h
+    end
+    local function renderLoot(root)
+        radar.Visible=s:get('lootRadar') and root~=nil
+        if not radar.Visible then return end
+        local list={}
+        local filter=Selection.fold(s:get('lootFilter'))
+        local cam=workspace.CurrentCamera
+        local forward=cam and cam.CFrame.LookVector or root.CFrame.LookVector
+        local flat=Vector3.new(forward.X,0,forward.Z)
+        if flat.Magnitude<.001 then flat=Vector3.new(0,0,-1) end
+        local basis=CFrame.lookAt(root.Position,root.Position+flat)
+        for o,t in pairs(registry.targets) do
+            if o.Parent and (t.category=='items' or (s:get('lootOrbs') and t.category=='curses' and not t.humanoid)) then
+                local pos=registry:position(o)
+                if pos then
+                    local distance=(pos-root.Position).Magnitude
+                    if distance<=s:get('lootRange') then
+                        local rarity=o:GetAttribute('Rarity')
+                        local title=(rarity and '['..tostring(rarity)..'] ' or '')..t.name
+                        if filter=='' or Selection.fold(title):find(filter,1,true) then
+                            list[#list+1]={d=distance,pos=pos,name=title}
+                        end
+                    end
+                end
+            end
+        end
+        table.sort(list,function(a,b) return a.d<b.d end)
+        lootTitle.Text='ДОБЫЧА   '..#list..'  /  '..s:get('lootRange')..' студ.'
+        for i,row in ipairs(rows) do
+            local v=list[i]
+            if v then local p=basis:PointToObjectSpace(v.pos);row.Text=string.format('%.0f · %s · %s',v.d,Tools.direction(p.X,p.Z),v.name)
+            else row.Text='' end
+        end
+        radar.Size=UDim2.fromOffset(245,31+22*math.min(6,#list))
+    end
+    local active,connections={},{}
+    local ownHum,healthConn,lastHp
+    local function valid(o,root)
+        local t=registry.targets[o]
+        if not t or not root or not o.Parent or not t.humanoid or t.humanoid.Health<=0 then return end
+        if t.category=='players' and not s:get('fightPlayers') then return end
+        local r=o:FindFirstChild('HumanoidRootPart') or t.humanoid.RootPart
+        if not r then return end
+        local diff=root.Position-r.Position
+        if diff.Magnitude<=s:get('fightRange') and (diff.Magnitude<.1 or r.CFrame.LookVector:Dot(diff.Unit)>.25) then return diff.Magnitude end
+    end
+    local function capture(hp)
+        local lost=lastHp and hp<lastHp;lastHp=hp
+        if not lost or not s:get('captureHits') then return end
+        local root=origin()
+        candidates={};chosen=1
+        for track,v in pairs(active) do
+            local d=valid(v.o,root)
+            local ms=math.floor(track.TimePosition*1000+.5)
+            if d and track.IsPlaying and not track.Looped and ms>=1 and ms<=30000 then
+                candidates[#candidates+1]={id=v.id,ms=ms,name=v.name,d=d}
+            end
+        end
+        table.sort(candidates,function(a,b)return a.d<b.d end)
+        show()
+        if #candidates>0 then s:set('captureHits',false);flash('Удар записан · проверь во вкладке Тактика') end
+    end
+    local function observe(o,track)
+        local anim=track.Animation
+        local id=anim and anim.AnimationId:match('%d+')
+        local t=registry.targets[o]
+        if not t or not id or track.Looped then return end
+        if s:get('hitTimes')[id] or s:get('captureHits') or s:get('attackWarn') then
+            active[track]={o=o,id=id,name=t.name,started=os.clock(),fired=false}
+        end
+    end
+    local function disconnect()
+        for _,c in pairs(connections) do c:Disconnect() end
+        table.clear(connections);table.clear(active)
+        if healthConn then healthConn:Disconnect();healthConn=nil end
+        ownHum=nil
+    end
+    local function scan(root,h)
+        if not root or not (s:get('autoParry') or s:get('attackWarn') or s:get('captureHits')) then disconnect();return end
+        if h~=ownHum then
+            disconnect();ownHum=h;lastHp=h.Health
+            healthConn=h.HealthChanged:Connect(capture)
+        end
+        local keep={}
+        for o,t in pairs(registry.targets) do
+            local hum=t.humanoid
+            if hum and hum.Parent and hum.Health>0 and (t.category~='players' or s:get('fightPlayers')) then
+                local part=hum.RootPart
+                local animator=hum:FindFirstChildOfClass('Animator')
+                if animator and part and (root.Position-part.Position).Magnitude<=s:get('fightRange')+35 then
+                    keep[animator]=true
+                    if not connections[animator] then
+                        local model=o
+                        connections[animator]=animator.AnimationPlayed:Connect(function(track) observe(model,track) end)
+                        for _,track in ipairs(animator:GetPlayingAnimationTracks()) do observe(model,track) end
+                    end
+                end
+            end
+        end
+        for animator,c in pairs(connections) do if not keep[animator] then c:Disconnect();connections[animator]=nil end end
+    end
+    local down=false
+    local releaseAt,lastPress=0,-1
+    local sendDown,sendUp=keypress,keyrelease
+    local capable=type(sendDown)=='function' and type(sendUp)=='function'
+    local function release()
+        if down then
+            local ok,result=pcall(sendUp,0x46)
+            ok=ok and result~=false
+            down=not ok
+            if not ok then capable=false;flash('Ошибка отпускания F') end
+        end
+    end
+    local function ready()
+        return focused and not ctx.captureKey and not input:GetFocusedTextBox() and not game:GetService('GuiService').MenuIsOpen
+    end
+    ctx:connect(input.WindowFocusReleased,function() focused=false;release() end)
+    ctx:connect(input.WindowFocused,function() focused=true end)
+    local function predict(now,root)
+        if down and (now>=releaseAt or not root or not ready()) then release() end
+        local best,attacker,unknown
+        for track,v in pairs(active) do
+            if not track.IsPlaying or track.Looped or not v.o.Parent or not registry.targets[v.o] then
+                active[track]=nil
+            elseif valid(v.o,root) then
+                local impact=s:get('hitTimes')[v.id]
+                if impact then
+                    local left=Tools.remaining(track,impact)
+                    if left and left>=0 and left<=1200 and (not best or left<best) then best=left;attacker=v end
+                elseif now-v.started<.45 and track.Priority.Name:match('^Action') then unknown=v end
+            end
+        end
+        alert.Visible=s:get('attackWarn') and (best~=nil or unknown~=nil)
+        if alert.Visible then
+            warning.TextColor3=best and Color3.fromHex('E47777') or Color3.fromHex('C49A58')
+            warning.Text=best and string.format('УДАР   %.0f мс   /   %s',best,attacker.name) or 'Возможная атака · '..unknown.name
+        end
+        if best and not attacker.fired and best<=s:get('leadMs')+8 and s:get('autoParry') and capable and ready() then
+            attacker.fired=true
+            if not down and now-lastPress>.12 and not input:IsKeyDown(Enum.KeyCode.F) then
+                local ok,result=pcall(sendDown,0x46)
+                if ok and result~=false then
+                    down=true;lastPress=now;releaseAt=now+clamp(s:get('holdMs'),30,400)/1000
+                else capable=false;flash('Ошибка ввода F') end
+            end
+        end
+    end
+    local function refresh()
+        local lines={}
+        for id,ms in pairs(s:get('hitTimes')) do lines[#lines+1]=id..' · '..ms..' мс' end
+        table.sort(lines);saved.Text=table.concat(lines,'\n')
+        status.Text=not capable and 'Ввод F недоступен · нужны keypress и keyrelease' or (#lines==0 and 'AutoParry ждёт подтверждённого тайминга' or 'Таймингов сохранено · '..#lines)
+    end
+    refresh()
+    s:subscribe(function(k)
+        if k=='hitTimes' then
+            for _,v in pairs(active) do v.fired=true end
+            refresh()
+        end
+        if k=='autoParry' then
+            if not s:get(k) then release() end
+            if s:get(k) and not capable then flash('Нет keypress / keyrelease') end
+        end
+        if k=='captureHits' and s:get(k) then candidates={};sample.Text='Ожидание одиночного удара' end
+        if k=='tab' and s:get('tab')=='Билд' then analyze() end
+    end)
+    ctx.onFeature=function(key)
+        if not ready() then return end
+        for _,b in ipairs(binds) do
+            if s:get('bind_'..b[1])==key then
+                if b[1]=='buildView' then
+                    if ctx.window.Visible and s:get('tab')=='Билд' then ctx.window.Visible=false
+                    else s:set('tab','Билд');ctx.window.Visible=true end
+                    if ctx.popup then ctx.popup:Destroy();ctx.popup=nil end
+                else
+                    s:set(b[1],not s:get(b[1]))
+                    flash(b[2]..(s:get(b[1]) and ' · ВКЛ' or ' · ВЫКЛ'))
+                end
+                return
+            end
+        end
+    end
+    local timer,details=1,1
+    ctx:connect(run.Heartbeat,function(dt)
+        if not self.alive then return end
+        local now=os.clock()
+        if note.Visible and now>untilTime then note.Visible=false end
+        timer=timer+dt;details=details+dt
+        if timer>=.2 then
+            timer=0
+            local root,h=origin()
+            renderLoot(root);scan(root,h)
+        end
+        if details>=1 then
+            details=0
+            if ctx.window.Visible and s:get('tab')=='Билд' then analyze() end
+            if not capable then refresh() end
+        end
+        if down or next(active) or alert.Visible then predict(now,origin()) end
+    end)
+    function self:stop() self.alive=false;release();disconnect() end
+    return self
+end
+return Tools
+end
 modules['Main'] = function()
 local State=import('State')
 local Window=import('Window')
@@ -1584,12 +1971,13 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.3.3'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.0'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
     if not api.alive then return end
     if api.targetPicker then api.targetPicker.close() end
+    if api.tools then api.tools:stop() end
     api.alive=false; state:save(); ctx:destroy(); translator:stop(); world:stop(); esp:stop(); registry:stop()
     if env.CalamityObsidian==api then env.CalamityObsidian=nil end
 end
@@ -1702,6 +2090,7 @@ local function refreshList()
 end
 ui:button(listing,'Обновить список',refreshList)
 ui:button(listing,'Повторить поиск в Workspace',function() registry:scan(); message('Поиск запущен') end)
+api.tools=import('Tools').new(api)
 p=ctx:tab('Настройки')
 local guiSettings=ui:section(p,'ОКНО И ПРОФИЛЬ')
 ui:hotkey(guiSettings,'Скрыть / показать','hotkey')
