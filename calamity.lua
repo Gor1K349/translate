@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.3.2 / generated from src/*.luau
+-- Calamity Obsidian 1.3.3 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -8,7 +8,7 @@ State.defaults = {
     textColor='#E4E4E4', syncColor=true, font='Code', fontSize=14,
     players=true, npc=false, items=false, quest=false, bosses=false, hostile=false, curses=false, zones=false,
     fill=0.65, names=true, distances=true, fovEnabled=false, fov=80,
-    fog='Game', fogStart=0, fogEnd=1000, translate=false, online=false,
+    fullbright=false, fog='Game', fogStart=0, fogEnd=1000, translate=false, online=false,
     hotkey='RightShift', tab='ESP', width=800, height=560, x=100, y=80,
     profile='default', bindings={}, bindingCategory='items', bindingPath='', bindingName='', objectSearch='',
     targetSearch='', onlySelected=false, selectedTargets={},
@@ -902,6 +902,7 @@ modules['World'] = function()
 local World={}
 function World.new(state,ctx)
     local self={saved={},errors=0}
+    local white=Color3.fromRGB(255,255,255)
     local function restore(o,p,entry)
         pcall(function() if o[p]==entry.last then o[p]=entry.original end end)
     end
@@ -921,6 +922,13 @@ function World.new(state,ctx)
         end
         if state:get('fovEnabled') and workspace.CurrentCamera then set(workspace.CurrentCamera,'FieldOfView',math.clamp(state:get('fov'),1,120)) end
         local mode=state:get('fog'); local lighting=game:GetService('Lighting')
+        if state:get('fullbright') then
+            set(lighting,'Ambient',white)
+            set(lighting,'OutdoorAmbient',white)
+            set(lighting,'Brightness',2)
+            set(lighting,'GlobalShadows',false)
+            set(lighting,'ExposureCompensation',0)
+        end
         if mode=='Off' or mode=='Custom' then
             set(lighting,'FogStart',mode=='Off' and 1e7 or math.max(0,state:get('fogStart')))
             set(lighting,'FogEnd',mode=='Off' and 1e7+1 or math.max(state:get('fogStart')+1,state:get('fogEnd')))
@@ -1576,7 +1584,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.3.2'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.3.3'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
@@ -1618,6 +1626,8 @@ ui:tip(customTextColor,'Применяется, когда синхрониза�
 local function updateTextControl() customTextColor.TextEditable=not state:get('syncColor'); customTextColor.TextColor3=state:get('syncColor') and ui.colors.muted or ui.colors.text end
 state:subscribe(function(k) if k=='syncColor' then updateTextControl() end end); updateTextControl()
 p=ctx:tab('Мир')
+local graphics=ui:section(p,'ГРАФИКА')
+ui:toggle(graphics,'Fullbright','fullbright')
 local camera=ui:section(p,'КАМЕРА')
 ui:toggle(camera,'Изменять FOV','fovEnabled')
 ui:slider(camera,'Поле зрения, градусы','fov',30,120,1)
