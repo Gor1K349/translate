@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.4.4 / generated from src/*.luau
+-- Calamity Obsidian 1.4.5 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -14,7 +14,7 @@ State.defaults = {
     targetSearch='', onlySelected=false, selectedTargets={},
     levels=true, health=false,
     lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
-    attackWarn=false,autoParry=false,assetTimings=true,captureHits=false,recordAttacks=false,fightPlayers=false,fightRange=18,
+    attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,fightPlayers=false,fightRange=18,
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     bind_lootRadar='—',bind_attackWarn='—',bind_autoParry='—',bind_buildView='—',
     bind_enabled='—',bind_fullbright='—',bind_translate='—',bind_fovEnabled='—',bind_captureHits='—',bind_recordAttacks='—',
@@ -275,7 +275,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.4',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.5',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -1788,6 +1788,16 @@ local data={
 return data
 
 end
+modules['ProjectileTimings'] = function()
+-- Calamity v1308: user-fight-1797540162.json, Blood Meteorite ground.
+-- Least-squares fit on 22 local health losses within 60 studs, speed 1.
+-- Observed range 8.97 to 45.63 studs; one 84.56-stud observation excluded.
+-- Marker-to-HP delay model; projectile target and parryability not verified.
+return {
+    ['126746562259797']={points={322,622,900,1178,1456,1733,2011},base=19.3223582843,slope=4.7510314489,min=8,max=46},
+}
+
+end
 modules['Recorder'] = function()
 local Recorder={}
 local function disconnect(c)
@@ -2037,9 +2047,20 @@ local Tools={}
 local Recorder=import('Recorder')
 local AttackTimings=import('AttackTimings')
 local AttackWarnings=import('AttackWarnings')
+local ProjectileTimings=import('ProjectileTimings')
 local Selection=import('Selection')
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
 local function finite(n) return type(n)=='number' and n==n and math.abs(n)<1e9 end
+function Tools.projectileRemaining(track,point,distance,model)
+    local left=Tools.remaining(track,point)
+    if not left or distance<model.min or distance>model.max then return nil end
+    return left+model.base+model.slope*distance
+end
+function Tools.holdDuration(configured,remaining,through)
+    configured=clamp(configured,30,400)
+    if through then return math.max(configured,clamp(remaining+80,30,400)) end
+    return configured
+end
 function Tools.remaining(track,impact)
     if not track.IsPlaying or track.Speed<=0 or track.Looped then return nil end
     return (impact-track.TimePosition*1000)/track.Speed
@@ -2138,6 +2159,8 @@ function Tools.new(api)
     ui:toggle(fight,'Индикатор атак','attackWarn')
     ui:toggle(fight,'AutoParry · блок F','autoParry')
     ui:toggle(fight,'Тайминги из анимаций','assetTimings')
+    ui:toggle(fight,'Держать F до попадания','holdThroughHit')
+    ui:toggle(fight,'Blood Meteorite · эксперимент','projectilePredict')
     ui:toggle(fight,'Учитывать игроков','fightPlayers')
     ui:slider(fight,'Радиус, studs','fightRange',4,80,1)
     ui:slider(fight,'Упреждение, мс','leadMs',0,400,5)
@@ -2233,14 +2256,14 @@ function Tools.new(api)
         if s:get('assetTimings') and game.GameId==10771959469 and game.PlaceId==92364864530407 then return AttackTimings[id] end
     end
     local ownHum,healthConn,lastHp
-    local function valid(o,root)
+    local function valid(o,root,maxRange)
         local t=registry.targets[o]
         if not t or not root or not o.Parent or (t.humanoid and t.humanoid.Health<=0) then return end
         if t.category=='players' and not s:get('fightPlayers') then return end
         local r=o:FindFirstChild('HumanoidRootPart') or (t.humanoid and t.humanoid.RootPart) or (o:IsA('Model') and o.PrimaryPart)
         if not r then return end
         local diff=root.Position-r.Position
-        if diff.Magnitude<=s:get('fightRange') and (diff.Magnitude<.1 or r.CFrame.LookVector:Dot(diff.Unit)>.25) then return diff.Magnitude end
+        if diff.Magnitude<=(maxRange or s:get('fightRange')) and (diff.Magnitude<.1 or r.CFrame.LookVector:Dot(diff.Unit)>.25) then return diff.Magnitude end
     end
     local function capture(hp)
         local lost=lastHp and hp<lastHp;lastHp=hp
@@ -2263,7 +2286,7 @@ function Tools.new(api)
         local id=anim and anim.AnimationId:match('%d+')
         local t=registry.targets[o]
         if not t or not id or track.Looped then return end
-        if timings(id) or s:get('captureHits') or s:get('attackWarn') then
+        if timings(id) or (s:get('projectilePredict') and ProjectileTimings[id]) or s:get('captureHits') or s:get('attackWarn') then
             active[track]={o=o,id=id,name=t.name,started=os.clock(),fired={}}; self.metrics.observed+=1; if timings(id) then self.metrics.known+=1 end
         end
     end
@@ -2284,7 +2307,7 @@ function Tools.new(api)
             local hum=t.humanoid
             if o:IsA('Model') and (not hum or hum.Health>0) and (t.category~='players' or s:get('fightPlayers')) then
                 local part=(hum and hum.RootPart) or o.PrimaryPart
-                if part and (root.Position-part.Position).Magnitude<=s:get('fightRange')+35 then
+                if part and (root.Position-part.Position).Magnitude<=math.max(s:get('fightRange'),(s:get('projectilePredict') or s:get('attackWarn')) and 50 or 0)+35 then
                     local function attach(animator)
                         if not animator then return end
                         keep[animator]=true
@@ -2328,22 +2351,33 @@ function Tools.new(api)
         for track,v in pairs(active) do
             if not track.IsPlaying or track.Looped or not v.o.Parent or not registry.targets[v.o] then
                 active[track]=nil
-            elseif valid(v.o,root) then
+            else
                 local impacts=timings(v.id)
-                if impacts then
-                    for index,impact in ipairs(impacts) do
-                        local left=Tools.remaining(track,impact)
-                        if left and left>=0 and left<=1200 then
-                            if not best or left<best then best=left;attacker=v end
-                            if not v.fired[index] and (not pressTime or left<pressTime) then pressTime=left;pressActor=v;pressIndex=index end
+                local model=not impacts and s:get('assetTimings') and ProjectileTimings[v.id]
+                local distance=valid(v.o,root,model and math.max(s:get('fightRange'),model.max) or nil)
+                if distance then
+                    if impacts or model then
+                        local points=impacts or model.points
+                        for index,impact in ipairs(points) do
+                            local left
+                            if model then left=Tools.projectileRemaining(track,impact,distance,model)
+                            else left=Tools.remaining(track,impact) end
+                            if left and left>=0 and left<=1200 then
+                                if model and not s:get('projectilePredict') then
+                                    if not signalTime or left<signalTime then signalTime=left;signalActor=v end
+                                else
+                                    if not best or left<best then best=left;attacker=v end
+                                    if not v.fired[index] and (not pressTime or left<pressTime) then pressTime=left;pressActor=v;pressIndex=index end
+                                end
+                            end
                         end
-                    end
-                elseif s:get('assetTimings') and AttackWarnings[v.id] then
-                    for _,point in ipairs(AttackWarnings[v.id]) do
-                        local left=Tools.remaining(track,point)
-                        if left and left>=0 and left<=1200 and (not signalTime or left<signalTime) then signalTime=left;signalActor=v end
-                    end
-                elseif now-v.started<.45 and track.Priority.Name:match('^Action') then unknown=v end
+                    elseif s:get('assetTimings') and AttackWarnings[v.id] then
+                        for _,point in ipairs(AttackWarnings[v.id]) do
+                            local left=Tools.remaining(track,point)
+                            if left and left>=0 and left<=1200 and (not signalTime or left<signalTime) then signalTime=left;signalActor=v end
+                        end
+                    elseif now-v.started<.45 and track.Priority.Name:match('^Action') then unknown=v end
+                end
             end
         end
         alert.Visible=s:get('attackWarn') and (best~=nil or signalTime~=nil or unknown~=nil)
@@ -2356,7 +2390,7 @@ function Tools.new(api)
                 pressActor.fired[pressIndex]=true
                 local ok,result=pcall(sendDown,0x46)
                 if ok and result~=false then
-                    self.metrics.presses+=1; self.metrics.lastId=pressActor.id; self.metrics.lastTime=pressTime; self.recorder:parry('press',pressActor.id,pressTime); down=true;lastPress=now;releaseAt=now+clamp(s:get('holdMs'),30,400)/1000
+                    self.metrics.presses+=1; self.metrics.lastId=pressActor.id; self.metrics.lastTime=pressTime; self.recorder:parry('press',pressActor.id,pressTime); down=true;lastPress=now;releaseAt=now+Tools.holdDuration(s:get('holdMs'),pressTime,s:get('holdThroughHit'))/1000
                 else capable=false;flash('Ошибка ввода F') end
             end
         end
@@ -2447,7 +2481,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.4'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.5'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
