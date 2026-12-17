@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.4.1 / generated from src/*.luau
+-- Calamity Obsidian 1.4.2 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -6,7 +6,7 @@ local State = {}
 State.defaults = {
     enabled=true, distance=1500, style='Corners', color='#B65353', thickness=2,
     textColor='#E4E4E4', syncColor=true, font='Code', fontSize=14,
-    players=true, npc=false, items=false, quest=false, bosses=false, hostile=false, curses=false, zones=false,
+    players=true, npc=false, items=false, quest=false, bosses=false, hostile=false, curses=false, zones=false, shrines=false, bossGates=false,
     fill=0.65, names=true, distances=true, fovEnabled=false, fov=80,
     fullbright=false, fog='Game', fogStart=0, fogEnd=1000, translate=false, online=false,
     hotkey='RightShift', tab='ESP', width=800, height=560, x=100, y=80,
@@ -31,7 +31,7 @@ function State.new()
         local default=State.defaults[k]
         assert(typeof(v)==typeof(default),'Invalid setting type: '..k)
         if typeof(v)=='number' then assert(v==v and math.abs(v)<1e8,'Invalid number') end
-        local options={style={'Box','Corners','Highlight'},font={'Code','Gotham','Arial','SourceSansBold'},fog={'Game','Off','Custom'},bindingCategory={'items','quest','npc','hostile','bosses','curses','zones'},tab={'ESP','Тактика','Билд','Бинды','Мир','Перевод','Объекты','Настройки'}}
+        local options={style={'Box','Corners','Highlight'},font={'Code','Gotham','Arial','SourceSansBold'},fog={'Game','Off','Custom'},bindingCategory={'items','quest','npc','hostile','bosses','curses','zones','shrines','bossGates'},tab={'ESP','Тактика','Билд','Бинды','Мир','Перевод','Объекты','Настройки'}}
         if options[k] then assert(table.find(options[k],v),'Invalid option: '..k) end
         if k=='hotkey' or k:sub(1,5)=='bind_' then
             if v~='—' or k=='hotkey' then
@@ -275,7 +275,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.1',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.2',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -396,7 +396,7 @@ Target.roots={
     {'InventoryCurses','curses'},{'CursedOrbs','curses'},{'InventoryCurseBodies','curses'},
     {'Map.Setup.CurseSpawns','zones'},
 }
-Target.tags={InventoryCurse='curses',CursedOrb='curses'}
+Target.tags={InventoryCurse='curses',CursedOrb='curses',Shrine='shrines',MistGate='bossGates',Beast='curses'}
 function Target.resolve(path)
     local node=workspace
     for segment in path:gmatch('[^.]+') do node=node and node:FindFirstChild(segment) end
@@ -449,7 +449,11 @@ function Target.classify(o)
     end
     local collection=game:GetService('CollectionService')
     for tag,category in pairs(Target.tags) do
-        if collection:HasTag(o,tag) then return category,Target.name(o),'tag:'..tag end
+        if collection:HasTag(o,tag) then
+            if tag=='Shrine' then return category,'Святилище · '..o.Name,'tag:Shrine' end
+            if tag=='MistGate' then return category,'Вход · '..tostring(o:GetAttribute('Boss') or o.Name),'tag:MistGate' end
+            if tag~='Beast' or not Target.isCurse(o) then return category,Target.name(o),'tag:'..tag end
+        end
     end
     if Target.isCurse(o) then
         local beast=o:GetAttribute('CurseBeast') or o:GetAttribute('Beast')
@@ -524,7 +528,7 @@ end
 modules['TargetPicker'] = function()
 local Selection=import('Selection')
 local TargetPicker={}
-local names={bosses='Босс',players='Игрок',npc='NPC',hostile='Агро NPC',quest='Квест',items='Предмет',curses='Проклятие',zones='Место'}
+local names={shrines='Святилище',bossGates='Вход к боссу',bosses='Босс',players='Игрок',npc='NPC',hostile='Агро NPC',quest='Квест',items='Предмет',curses='Проклятие',zones='Место'}
 function TargetPicker.new(parent,state,ctx,registry,selection)
     local ui=ctx.ui
     local section=ui:section(parent,'ВЫБОР КОНКРЕТНЫХ ЦЕЛЕЙ')
@@ -694,7 +698,7 @@ end
 modules['Registry'] = function()
 local Target=import('Target')
 local Registry={}
-Registry.categories={'items','quest','npc','hostile','bosses','curses','zones'}
+Registry.categories={'items','quest','npc','hostile','bosses','curses','zones','shrines','bossGates'}
 function Registry.new(state,ctx,selection)
     local players=game:GetService('Players')
     local self={targets={},candidates={},count=0,scanning=false,alive=true}
@@ -741,11 +745,16 @@ function Registry.new(state,ctx,selection)
         end)
     end
     function self:position(o)
+        local gate=o:GetAttribute('Center')
+        if o.Name=='MistGate' and typeof(gate)=='Vector3' then return gate end
         if o:IsA('Model') then return o:GetPivot().Position end
         if o:IsA('BasePart') then return o.Position end
         local part=o:FindFirstChildWhichIsA('BasePart',true); return part and part.Position
     end
     function self:bounds(o)
+        local gate=o:GetAttribute('Center')
+        -- Empty MistGate models have a misleading origin at 0,0,0; use replicated Center.
+        if o.Name=='MistGate' and typeof(gate)=='Vector3' then return CFrame.new(gate),Vector3.new(2,2,2) end
         if o:IsA('Model') then return o:GetBoundingBox() end
         if o:IsA('BasePart') then return o.CFrame,o.Size end
         local part=o:FindFirstChildWhichIsA('BasePart',true)
@@ -848,16 +857,16 @@ function ESP.new(state,ctx,registry,selection)
             e.shown=false
         end
     end
-    local function applyStyle(o,e)
-        if e.revision==revision then return end
-        for _,line in ipairs(e.lines) do line.Visible=style.mode~='Highlight'; line.BackgroundColor3=style.color end
-        if style.mode=='Highlight' and not e.highlight then
+    local function applyStyle(o,e,marker)
+        if e.revision==revision and e.marker==marker then return end; e.marker=marker
+        for _,line in ipairs(e.lines) do line.Visible=marker or style.mode~='Highlight'; line.BackgroundColor3=style.color end
+        if style.mode=='Highlight' and not marker and not e.highlight then
             local h=Instance.new('Highlight'); h.Enabled=false; h.Adornee=o:IsA('Tool') and o:FindFirstChildWhichIsA('BasePart',true) or o
             h.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop; h.Parent=highlights; e.highlight=h
         end
         if e.highlight then
             e.highlight.FillColor=style.color; e.highlight.OutlineColor=style.color; e.highlight.FillTransparency=style.fill
-            e.highlight.Enabled=e.shown and style.mode=='Highlight'
+            e.highlight.Enabled=e.shown and style.mode=='Highlight' and not marker
         end
         e.label.Font=style.font; e.label.TextSize=style.fontSize; e.label.TextColor3=style.textColor
         e.revision=revision; e.forceText=true; e.lastW=nil
@@ -884,7 +893,7 @@ function ESP.new(state,ctx,registry,selection)
         local w,h=maxX-minX,maxY-minY
         if w<1 then minX=(minX+maxX)/2-0.5; w=1 end
         if h<1 then minY=(minY+maxY)/2-0.5; h=1 end
-        local e=entry(o); applyStyle(o,e); e.seen=frameNumber
+        local e=entry(o); applyStyle(o,e,target.category=='bossGates'); e.seen=frameNumber
         if e.x~=minX or e.y~=minY then e.frame.Position=UDim2.fromOffset(minX,minY); e.x=minX; e.y=minY end
         if e.w~=w or e.h~=h then e.frame.Size=UDim2.fromOffset(w,h); e.w=w; e.h=h end
         if e.lastW~=w or e.lastH~=h then
@@ -914,7 +923,7 @@ function ESP.new(state,ctx,registry,selection)
             e.forceText=false; e.name=name; e.distance=distanceText; e.health=healthText
         end
         if not e.shown then
-            e.frame.Visible=true; if e.highlight then e.highlight.Enabled=style.mode=='Highlight' end; e.shown=true
+            e.frame.Visible=true; if e.highlight then e.highlight.Enabled=style.mode=='Highlight' and not e.marker end; e.shown=true
         end
         self.visible+=1
     end
@@ -1607,7 +1616,7 @@ return Translate
 
 end
 modules['AttackTimings'] = function()
--- Live scan: Calamity 92364864530407 v1304. Client animation markers, not server hit validation.
+-- Client asset markers from rescan_esp_attacks.json, v1304.
 local data={
     ['122448811740656']={350}, -- ReplicatedStorage.Animations.Weapons.Fist.Swings.1
     ['134802543745542']={350}, -- ReplicatedStorage.Animations.Weapons.Fist.Swings.3
@@ -1733,6 +1742,47 @@ local data={
     ['113219861686838']={267}, -- ReplicatedStorage.Models.MahoragaBoss.Anims.MahoCut3
     ['121507358005351']={850}, -- ReplicatedStorage.Models.MahoragaBoss.Anims.MahoStraight
     ['76853936056137']={617,1000}, -- ReplicatedStorage.Models.MahoragaBoss.Anims.MahoTwoStrike
+    ['119462565345744']={317,717,983}, -- ReplicatedStorage.Animations.Skills.Strength.CounterKick.Kick
+    ['107106125342968']={433}, -- ReplicatedStorage.Animations.Skills.Strength.DropDownKick.Kick
+    ['90932812706545']={1067}, -- ReplicatedStorage.Animations.Skills.Strength.Skyfall.Cast
+    ['89078348819435']={667}, -- ReplicatedStorage.Animations.Skills.Strength.Snapback.Down
+    ['72773342431545']={217}, -- ReplicatedStorage.Animations.Skills.Tanto.BladeFlurry.Flurry
+    ['75398465664293']={383}, -- ReplicatedStorage.Models.Weapons.Rapier.Anims.Critical
+    ['71690179335431']={800}, -- ReplicatedStorage.Models.TenShadows.GreatSerpent.Anims.Strike
+    ['111246535512635']={633}, -- ReplicatedStorage.Models.TenShadows.Mahoraga.Anims.Slash
+    ['71947828970155']={1300}, -- ReplicatedStorage.Models.TenShadows.MaxElephant.Anims.Stomp
+    ['96309154337605']={200}, -- ReplicatedStorage.Models.TenShadows.Rabbit.Anims.Kick
+    ['122816426994403']={1120}, -- ReplicatedStorage.Models.TenShadows.Nue.Anims.Dive
+    ['135819443788604']={400}, -- ReplicatedStorage.Models.TenShadows.DivineDogWhite.Anims.Bite
+}
+return data
+
+end
+modules['AttackWarnings'] = function()
+-- Client asset markers from rescan_esp_attacks.json, v1304.
+local data={
+    ['104715325565871']={400,1350}, -- ReplicatedStorage.Models.Curses.Mantis.Anims.Hurl
+    ['98637520413602']={983}, -- ReplicatedStorage.Animations.Skills.Strength.Uproot.Throw
+    ['137618445661686']={100,783}, -- ReplicatedStorage.Animations.Skills.Strength.BarrageSlam.Air
+    ['120959111144107']={917}, -- ReplicatedStorage.Animations.Skills.Strength.RendingPalm.Palm
+    ['79812812099470']={1533}, -- ReplicatedStorage.Animations.Skills.Strength.Suplex.Slam
+    ['71587061894286']={433}, -- ReplicatedStorage.Animations.Skills.Strength.Piledriver.Reach
+    ['109360387499163']={900}, -- ReplicatedStorage.Animations.Skills.Strength.CycloneSweep.Sweep
+    ['126746562259797']={322,622,900,1178,1456,1733,2011}, -- ReplicatedStorage.Animations.Skills.Blood Manipulation.BloodMeteorite.Ground
+    ['128163394794005']={200,417,567,717,867}, -- ReplicatedStorage.Animations.Skills.Blood Manipulation.BloodMeteorite.Air
+    ['85167536180124']={600,1083}, -- ReplicatedStorage.Animations.Skills.Blood Manipulation.PiercingBlood.Cast
+    ['100503354532529']={150}, -- ReplicatedStorage.Animations.Skills.Blood Manipulation.Supernova.Release
+    ['98602345043730']={1250}, -- ReplicatedStorage.Animations.Skills.TreeThrow
+    ['78143091779610']={567}, -- ReplicatedStorage.Models.Weapons.Bow.Anims.Rain
+    ['123140303330874']={667,813,1633}, -- ReplicatedStorage.Models.Weapons.Axe.Anims.ClawSlam.Attacker
+    ['74491875660286']={800,2240}, -- ReplicatedStorage.Models.TenShadows.GreatSerpent.Anims.Grab
+    ['79138643787628']={420}, -- ReplicatedStorage.Models.TenShadows.GreatSerpent.Anims.Emerge
+    ['73748227483477']={850}, -- ReplicatedStorage.Models.TenShadows.MaxElephant.Anims.Spray
+    ['82525914579892']={1140}, -- ReplicatedStorage.Models.TenShadows.RoundDeer.Anims.Repel
+    ['120213390088274']={1250}, -- ReplicatedStorage.Models.TenShadows.Nue.Anims.Discharge
+    ['77951591304368']={400}, -- ReplicatedStorage.Models.TenShadows.Toad.Anims.Spit
+    ['89780506142823']={240,480}, -- ReplicatedStorage.Models.TenShadows.Toad.Anims.Grab
+    ['72335489310804']={360,960,1260}, -- ReplicatedStorage.Models.Curses.Serpent.Anims.Coil
 }
 return data
 
@@ -1740,6 +1790,7 @@ end
 modules['Tools'] = function()
 local Tools={}
 local AttackTimings=import('AttackTimings')
+local AttackWarnings=import('AttackWarnings')
 local Selection=import('Selection')
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
 local function finite(n) return type(n)=='number' and n==n and math.abs(n)<1e9 end
@@ -2026,7 +2077,7 @@ function Tools.new(api)
     ctx:connect(input.WindowFocused,function() focused=true end)
     local function predict(now,root)
         if down and (now>=releaseAt or not root or not ready()) then release() end
-        local best,attacker,unknown,pressTime,pressActor,pressIndex
+        local best,attacker,unknown,pressTime,pressActor,pressIndex,signalTime,signalActor
         for track,v in pairs(active) do
             if not track.IsPlaying or track.Looped or not v.o.Parent or not registry.targets[v.o] then
                 active[track]=nil
@@ -2040,13 +2091,18 @@ function Tools.new(api)
                             if not v.fired[index] and (not pressTime or left<pressTime) then pressTime=left;pressActor=v;pressIndex=index end
                         end
                     end
+                elseif s:get('assetTimings') and AttackWarnings[v.id] then
+                    for _,point in ipairs(AttackWarnings[v.id]) do
+                        local left=Tools.remaining(track,point)
+                        if left and left>=0 and left<=1200 and (not signalTime or left<signalTime) then signalTime=left;signalActor=v end
+                    end
                 elseif now-v.started<.45 and track.Priority.Name:match('^Action') then unknown=v end
             end
         end
-        alert.Visible=s:get('attackWarn') and (best~=nil or unknown~=nil)
+        alert.Visible=s:get('attackWarn') and (best~=nil or signalTime~=nil or unknown~=nil)
         if alert.Visible then
             warning.TextColor3=best and Color3.fromHex('E47777') or Color3.fromHex('C49A58')
-            warning.Text=best and string.format('УДАР   %.0f мс   /   %s',best,attacker.name) or 'Возможная атака · '..unknown.name
+            warning.Text=best and string.format('УДАР   %.0f мс   /   %s',best,attacker.name) or (signalTime and string.format('СИГНАЛ · %.0f мс / %s',signalTime,signalActor.name) or 'Возможная атака · '..unknown.name)
         end
         if pressTime and pressTime<=s:get('leadMs')+8 and s:get('autoParry') and capable and ready() then
             if not down and now-lastPress>.12 and not input:IsKeyDown(Enum.KeyCode.F) then
@@ -2143,7 +2199,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.1'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.2'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
@@ -2171,7 +2227,7 @@ ui:slider(main,'Толщина 2D-линий','thickness',1,6,1)
 ui:slider(main,'Прозрачность заливки','fill',0,1,0.05)
 local note=ui:label(main,'Highlight: толщина контура задаётся движком.',12); note.TextColor3=ui.colors.muted
 local categories=ui:section(p,'КАТЕГОРИИ')
-for _,spec in ipairs({{'Игроки','players'},{'Предметы / ресурсы','items'},{'Квестовые NPC (привязки)','quest'},{'Нейтральные NPC','npc'},{'Агро NPC (KaisenAggro > 0)','hostile'},{'Боссы','bosses'},{'Проклятия / сферы','curses'},{'Места с проклятиями','zones'}}) do ui:toggle(categories,spec[1],spec[2],true) end
+for _,spec in ipairs({{'Игроки','players'},{'Предметы / ресурсы','items'},{'Квестовые NPC (привязки)','quest'},{'Нейтральные NPC','npc'},{'Агро NPC (KaisenAggro > 0)','hostile'},{'Боссы','bosses'},{'Проклятия / сферы','curses'},{'Места с проклятиями','zones'},{'Святилища','shrines'},{'Входы к боссам','bossGates'}}) do ui:toggle(categories,spec[1],spec[2],true) end
 api.targetPicker=TargetPicker.new(p,state,ctx,registry,selection)
 local typography=ui:section(p,'ПОДПИСИ')
 ui:toggle(typography,'Имена / ники','names',true)
