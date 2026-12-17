@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.3.1 / generated from src/*.luau
+-- Calamity Obsidian 1.3.2 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -1092,7 +1092,335 @@ end
 return Journal
 
 end
+modules['Shrine'] = function()
+local Shrine={}
+local function norm(s) return (s:lower():gsub('’',"'"):gsub('%s+','')) end
+local words={
+    ["start"]="Начало",
+    ["reinforcement"]="Усиление",
+    ["learned"]="Изучено",
+    ["focus"]="Сосредоточение",
+    ["deepwell"]="Глубокий колодец",
+    ["outputcontrol"]="Контроль мощности",
+    ["thezone"]="Зона",
+    ["webdismantle"]="Рассечение паутиной",
+    ["fuga"]="Фуга",
+    ["world-cuttingslash"]="Разрез мира",
+    ["domainamplification"]="Усиление территории",
+    ["veil"]="Завеса",
+    ["reversedcursedtechnique"]="Обратная проклятая техника",
+    ["malevolentshrine"]="Зловещее святилище",
+    ["fallingblossomemotion"]="Чувство опадающих лепестков",
+    ["clanart"]="Техника клана",
+    ["hollowwickerbasket"]="Полая плетёная корзина",
+    ["simpledomain"]="Простая территория",
+    ["newshadowstyle"]="Новый стиль тени",
+    ["eveningmoonsworddrawing"]="Лунное извлечение меча",
+    ["hazymoon"]="Туманная луна",
+    ["triplekick"]="Тройной удар ногой",
+    ["rush"]="Натиск",
+    ["axekick"]="Удар топором",
+    ["upkick"]="Удар снизу",
+    ["stonethrow"]="Бросок камня",
+    ["hookshot"]="Удар крюком",
+    ["bulletbarrage"]="Град пуль",
+    ["dropdownkick"]="Удар ногой сверху",
+    ["repress"]="Подавление",
+    ["divergentfist"]="Расходящийся кулак",
+    ["barrageslam"]="Сокрушительная серия",
+    ["dropkick"]="Удар в прыжке",
+    ["flurry"]="Шквал",
+    ["uproot"]="Искоренение",
+    ["turbocombo"]="Турбокомбо",
+    ["suplex"]="Суплекс",
+    ["rendingpalm"]="Разрывающая ладонь",
+    ["skyfall"]="Падение с небес",
+    ["aftershock"]="Отголосок",
+    ["piledriver"]="Свайный удар",
+    ["snapback"]="Отдача",
+    ["cyclonesweep"]="Смерч",
+    ["fiststorm"]="Буря кулаков",
+    ["battodraw"]="Батто",
+    ["moonguard"]="Лунный заслон",
+    ["viperfang"]="Клык гадюки",
+    ["eveningmoon"]="Вечерняя луна",
+    ["whirlingcut"]="Вихревой разрез",
+    ["shadestep"]="Шаг тени",
+    ["threestroke"]="Три взмаха",
+    ["risingcut"]="Восходящий разрез",
+    ["bladeflurry"]="Шквал клинков",
+    ["rendingmoon"]="Расколотая луна",
+    ["fullmoon"]="Полнолуние",
+    ["chainsofheaven"]="Небесные цепи",
+    ["clawslam"]="Удар когтями",
+    ["tripleshot"]="Тройной выстрел",
+    ["bowrain"]="Дождь стрел",
+    ["rapierbarrage"]="Шквал выпадов",
+    ["doubleshot"]="Двойной выстрел",
+    ["cloudburst"]="Ливень",
+    ["cleanread"]="Точный расчёт",
+    ["ironguard"]="Железный блок",
+    ["slipstep"]="Ускользание",
+    ["counterkick"]="Контрудар ногой",
+    ["secondbreath"]="Второе дыхание",
+    ["kip-up"]="Подъём прыжком",
+    ["perfectread"]="Идеальный расчёт",
+    ["burst"]="Всплеск",
+    ["ghoststep"]="Призрачный шаг",
+    ["unbroken"]="Несломленный",
+    ["reinforcedbody"]="Усиленное тело",
+    ["sleeperhold"]="Удушающий захват",
+    ["fist"]="Кулак",
+    ["shell"]="Панцирь",
+    ["legs"]="Ноги",
+    ["spill"]="Выплеск",
+    ["lastreserve"]="Последний резерв",
+    ["meditate"]="Медитация",
+    ["battleflow"]="Поток боя",
+    ["steady"]="Стойкость",
+    ["reservoir"]="Резервуар",
+    ["overflow"]="Переполнение",
+    ["siphon"]="Поглощение",
+    ["trace"]="След",
+    ["read"]="Чтение",
+    ["hide"]="Скрытность",
+    ["finishingblow"]="Добивающий удар",
+    ["firstspark"]="Первая искра",
+    ["distortion"]="Искажение",
+    ["inthezone"]="В зоне",
+    ["clarity"]="Ясность",
+    ["barrage"]="Серия ударов",
+    ["unseen"]="Незримый",
+    ["openwound"]="Открытая рана",
+    ["sever"]="Отсечение",
+    ["cutthrough"]="Сквозной разрез",
+    ["maximumoutput:dismantle"]="Макс. мощность — Рассечение",
+    ["splitstrands"]="Разделение нитей",
+    ["wideweave"]="Широкое плетение",
+    ["cage"]="Клетка",
+    ["snare"]="Силок",
+    ["lingeringweb"]="Стойкая паутина",
+    ["maximumoutput:webdismantle"]="Макс. мощность — Паутина",
+    ["longblitz"]="Долгий рывок",
+    ["return"]="Возврат",
+    ["spiderweb"]="Паутина",
+    ["ruin"]="Разрушение",
+    ["cleavingfist"]="Рубящий кулак",
+    ["dismantleandcleave"]="Рассечение и разрубание",
+    ["maximumoutput:cleave"]="Макс. мощность — Разрубание",
+    ["quickloose"]="Быстрый спуск",
+    ["swiftarrow"]="Стремительная стрела",
+    ["firestorm"]="Огненная буря",
+    ["implosion"]="Схлопывание",
+    ["maximumoutput:fuga"]="Макс. мощность — Фуга",
+    ["maximumoutput:world-cuttingslash"]="Макс. мощность — Разрез мира",
+    ["fullcoat"]="Полное покрытие",
+    ["inthefists"]="В кулаках",
+    ["pulse"]="Импульс",
+    ["dispel"]="Рассеивание",
+    ["feedback"]="Обратная связь",
+    ["offandon"]="Переключение",
+    ["nullify"]="Обнуление",
+    ["barred"]="Преграда",
+    ["shutin"]="Взаперти",
+    ["burstmend"]="Быстрое исцеление",
+    ["limbreplacement"]="Восстановление конечности",
+    ["efficient"]="Экономия",
+    ["positivestrike"]="Позитивный удар",
+    ["calmmind"]="Спокойствие",
+    ["sharedmend"]="Общее исцеление",
+    ["maximumoutput:reversedcursedtechnique"]="Макс. мощность — Обратная техника",
+    ["swiftseal"]="Быстрая печать",
+    ["lasting"]="Стойкий эффект",
+    ["sturdy"]="Прочность",
+    ["quickrecovery"]="Быстрое восстановление",
+    ["enhancedperformance"]="Повышенная эффективность",
+    ["spare"]="Запас",
+    ["maximumoutput:domainexpansion"]="Макс. мощность — Расширение территории",
+    ["counterfield"]="Контрполе",
+    ["durable"]="Выносливость",
+    ["wide"]="Ширина",
+    ["autonomous"]="Автономность",
+    ["sure-hitthief"]="Кража верного попадания",
+    ["kusakabe'sreflex"]="Рефлекс Кусакабэ",
+    ["kusakabe'sslide"]="Скольжение Кусакабэ",
+    ["returndraw"]="Обратный взмах",
+    ["deflect"]="Отклонение",
+    ["weave"]="Уклон",
+    ["flowingparry"]="Плавное парирование",
+    ["tell"]="Предвестник",
+    ["punish"]="Наказание",
+    ["holdtheline"]="Держать строй",
+    ["spikedguard"]="Шипастый блок",
+    ["hardbody"]="Закалённое тело",
+    ["shove"]="Толчок",
+    ["brace"]="Упор",
+    ["rebound"]="Отскок",
+    ["sidestep"]="Шаг вбок",
+    ["airdash"]="Рывок в воздухе",
+    ["afterimage"]="Остаточный образ",
+    ["turnabout"]="Разворот",
+    ["counterthrow"]="Ответный бросок",
+    ["longset"]="Долгая подготовка",
+    ["manji"]="Мандзи",
+    ["upandaway"]="Ввысь",
+    ["breather"]="Передышка",
+    ["catchyourbreath"]="Перевести дух",
+    ["roar"]="Рёв",
+    ["techroll"]="Перекат",
+    ["springkick"]="Пружинный удар",
+    ["playdead"]="Притвориться мёртвым",
+    ["spark"]="Искра",
+    ["stillwater"]="Тихая вода",
+    ["chainread"]="Чтение серии",
+    ["secondburst"]="Второй всплеск",
+    ["risingburst"]="Восходящий всплеск",
+    ["guardburst"]="Защитный всплеск",
+    ["expulsion"]="Изгнание",
+    ["shockwave"]="Ударная волна",
+    ["flicker"]="Мерцание",
+    ["phase"]="Фаза",
+    ["drift"]="Скольжение",
+    ["neverbroken"]="Несгибаемость",
+    ["revenge"]="Месть",
+    ["stoneskin"]="Каменная кожа",
+    ["ward"]="Оберег",
+    ["toughness"]="Крепость",
+    ["cleanblood"]="Чистая кровь",
+    ["rot"]="Гниение",
+    ["blackflashadept"]="Мастер чёрной вспышки",
+    ["riposte"]="Рипост",
+    ["glasscannon"]="Стеклянная пушка",
+    ["skyjuggler"]="Воздушная серия",
+    ["wildfire"]="Лесной пожар",
+    ["longrange"]="Дальнобойность",
+    ["gravitywell"]="Гравитационная яма",
+    ["haemorrhage"]="Кровотечение",
+    ["irongrip"]="Железная хватка",
+    ["packleader"]="Вожак стаи",
+    ["notforyou"]="Недоступно",
+    ["seismic"]="Сейсмический удар",
+    ["collector"]="Собиратель",
+    ["guardhunter"]="Охотник за блоками",
+    ["flow"]="Поток",
+    ["technique"]="Техника",
+    ["arts"]="Искусства",
+    ["martialarts"]="Боевые искусства",
+    ["bladearts"]="Владение клинком",
+    ["guardstyles"]="Стили защиты",
+    ["keystones"]="Ключевые навыки",
+    ["youcanlearnsomethingnow:lookforagoldprice"]="Можно изучить новый навык. Ищи золотую цену.",
+    ["drawingthetree..."]="Загрузка дерева…",
+    ["dragorwasdtomove-wheelorq/etozoom-f:thewholetree-backspace:back"]="Мышь или WASD — движение · Колесо или Q/E — масштаб · F — всё дерево · Backspace — назад",
+    ["whatitdoes"]="Эффект",
+    ["extensions"]="Улучшения",
+    ["whatitneeds"]="Требования",
+    ["paid"]="Оплачено",
+    ["givesitscursepointsback."]="Возвращает потраченные очки проклятия.",
+    ["respecall"]="Сбросить всё",
+    ["bleed"]="Кровотечение",
+    ["burn"]="Горение",
+    ["poison"]="Яд",
+    ["launch"]="Подброс",
+    ["slam"]="Удар оземь",
+    ["grab"]="Захват",
+    ["howitworks"]="Как это работает",
+    ["playfulcloud.reelthestaffallthewayback,flashforwardtowhoeveryou'relookingat,andsmackthemflyingtoyourright.theyslamintoanywallintheway.gettinghitwhileyouwindupstopsit,anditcanbeblockedorparried."]="Игривое облако. Отведи посох назад, рванись к цели и отбрось её вправо. Если на пути стена, цель врежется в неё. Удар во время замаха прервёт приём. Его можно блокировать или парировать.",
+    ["yourvows"]="Твои обеты",
+    ["sworn"]="Принятые",
+    ["keptfromthemomentyouswearit"]="Действует с момента принятия",
+    ["anemptyplace"]="Свободная ячейка",
+    ["swearavowkeptalways"]="Дай постоянный обет",
+    ["inyourhand"]="Под рукой",
+    ["holdxanditsnumber"]="Удерживай X и цифру обета",
+    ["empty"]="Пусто",
+    ["putavowhere"]="Помести сюда обет",
+    ["pacts"]="Договоры",
+    ["dealsyou'veagreedto"]="Заключённые сделки",
+    ["nopact"]="Нет договора",
+    ["holdright-clickonaplayer"]="Удерживай ПКМ на игроке",
+    ["keptforlater"]="На потом",
+    ["makeavow"]="Дать обет",
+    ["makeapact"]="Заключить договор",
+    ["nothingkept."]="Ничего не сохранено.",
+    ["yourmercy"]="Пощада",
+    ["downedbyaplayer?tapxtobegformercy:youleavethefight,theygetyourbelongings,andtheyspareyou."]="Игрок сбил тебя с ног? Нажми X, чтобы просить пощады. Ты выйдешь из боя и отдашь ему свои вещи, а он сохранит тебе жизнь.",
+    ["shrines"]="Святилища",
+    ["you'rehere"]="Ты здесь",
+    ["kagenumaeast"]="Восток Кагэнумы",
+    ["northroad"]="Северная дорога",
+    ["townsquare"]="Городская площадь",
+    ["skilltree"]="Дерево навыков",
+    ["statistics"]="Статистика",
+    ["vows"]="Обеты",
+    ["travel"]="Переходы",
+    ["switch"]="Сменить",
+    ["standup"]="Встать",
+    ["curse"]="Проклятие",
+    ["passive"]="Пассивный",
+    ["active"]="Активный",
+    ["learn"]="Изучить",
+    ["locked"]="Закрыто",
+    ["output"]="Мощность",
+    ["reserves"]="Запасы",
+    ["strength"]="Сила",
+    ["agility"]="Ловкость",
+    ["defense"]="Защита",
+    ["intelligence"]="Интеллект",
+    ["barrier"]="Барьер",
+    ["sense"]="Чутьё",
+    ["available"]="Доступно",
+    ["unlearned"]="Не изучено",
+    ["equipped"]="Надето",
+    ["required"]="Требуется",
+    ["confirm"]="Подтвердить",
+    ["cancel"]="Отмена",
+    ["undo"]="Отменить",
+    ["close"]="Закрыть",
+}
+local screens={ShrineScreen=true,TreeScreen=true,VowsScreen=true,TravelScreen=true,StatisticsScreen=true,StatsScreen=true}
+function Shrine.contains(o,gui)
+    while o and o~=gui do
+        if screens[o.Name] then return true end
+        o=o.Parent
+    end
+    return false
+end
+function Shrine.lookup(s)
+    local k=norm(s)
+    if words[k] then return words[k] end
+    local a,b=k:match('^curselevel(%d+)·(%d+)earnedinall$')
+    if a then return 'Уровень проклятия '..a..' · Всего получено '..b end
+    local n,m,f=k:match('^(%d+)of(%d+)(%a*)$')
+    if n then return (f=='found' and 'Найдено ' or '')..n..' из '..m end
+    local key,dist=k:match('^yoursense%((%a+)%)reaches(%d+)studsfurther%.$')
+    if key then return 'Радиус чутья ('..key:upper()..') увеличен на '..dist..' студ.' end
+    local num=k:match('^keystoneslotsopenatcurse(%d+)$')
+    if num then return 'Ячейки ключевых навыков откроются на ур. '..num end
+    num=k:match('^nextplaceopensatcurse(%d+)$')
+    if num then return 'Следующая ячейка на ур. '..num end
+    num=k:match('^curselevel(%d+)$')
+    if num then return 'Уровень проклятия '..num end
+    num=k:match("^you're(%d+)$") or k:match('^youhave(%d+)$')
+    if num then return 'У тебя '..num end
+    num=k:match('^undo(¥[%d,]+)$')
+    if num then return 'Отменить за '..num end
+    num=k:match('^tier([ivx%d]+)$')
+    if num then return 'Ступень '..num:upper() end
+    local count,stat=k:match('^(%d+)(%a+)$')
+    if stat=='cp' or stat=='cursepoint' or stat=='cursepoints' then return count..' ОП' end
+    if count and words[stat] then return words[stat]..' — '..count end
+    if k:find('·',1,true) then
+        local parts=string.split(k,'·')
+        for i,v in ipairs(parts) do if not words[v] then return nil end; parts[i]=words[v] end
+        return table.concat(parts,' · ')
+    end
+end
+return Shrine
+
+end
 modules['Translate'] = function()
+local Shrine=import('Shrine')
 local Journal=import('Journal')
 local Translate={}
 local Target=import('Target')
@@ -1140,8 +1468,11 @@ function Translate.new(state,ctx)
         if prompt then Target.actionOriginal[o]=source end
         self.original[o]=source; self.applied[o]=nil
         if source=='' or #source>1400 or not source:find('%a') then return end
+        local shrine=not prompt and o:IsDescendantOf(playerGui) and Shrine.contains(o,playerGui)
         local function segment(part)
             local left,body,right=part:match('^(%s*)(.-)(%s*)$')
+            local localText=shrine and Shrine.lookup(body)
+            if localText then return left..localText..right end
             if not body:find('%a%a') and not body:find('%a%s+%a') then return part end
             local value=Translate.lookup(body) or self.cache[body]
             if value then return left..value..right end
@@ -1245,7 +1576,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.3.1'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.3.2'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
