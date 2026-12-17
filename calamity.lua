@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.4.3 / generated from src/*.luau
+-- Calamity Obsidian 1.4.4 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -14,10 +14,10 @@ State.defaults = {
     targetSearch='', onlySelected=false, selectedTargets={},
     levels=true, health=false,
     lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
-    attackWarn=false,autoParry=false,assetTimings=true,captureHits=false,fightPlayers=false,fightRange=18,
+    attackWarn=false,autoParry=false,assetTimings=true,captureHits=false,recordAttacks=false,fightPlayers=false,fightRange=18,
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     bind_lootRadar='—',bind_attackWarn='—',bind_autoParry='—',bind_buildView='—',
-    bind_enabled='—',bind_fullbright='—',bind_translate='—',bind_fovEnabled='—',bind_captureHits='—',
+    bind_enabled='—',bind_fullbright='—',bind_translate='—',bind_fovEnabled='—',bind_captureHits='—',bind_recordAttacks='—',
 }
 function State.new()
     local env=(getgenv and getgenv()) or _G
@@ -275,7 +275,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.3',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.4',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -1788,8 +1788,253 @@ local data={
 return data
 
 end
+modules['Recorder'] = function()
+local Recorder={}
+local function disconnect(c)
+    if c then c:Disconnect() end
+end
+local function rounded(n)
+    if type(n)~='number' or n~=n or math.abs(n)>1e12 then return nil end
+    return math.floor(n*1000+0.5)/1000
+end
+function Recorder.new(api,page,metrics)
+    local ctx,state=api.window,api.state
+    local ui=ctx.ui
+    local http=game:GetService('HttpService')
+    local players=game:GetService('Players')
+    local me=players.LocalPlayer
+    local provider=game:GetService('KeyframeSequenceProvider')
+    local self={session=nil,lastPath=nil,lastError=nil}
+    local section=ui:section(page,'НЕПРЕРЫВНАЯ ЗАПИСЬ АТАК')
+    ui:toggle(section,'Записывать всё','recordAttacks')
+    local status=ui:label(section,'Запись выключена',13)
+    status.TextWrapped=true;status.Size=UDim2.new(1,0,0,42)
+    local pathLabel=ui:label(section,'Файл появится после запуска записи',12)
+    pathLabel.TextWrapped=true;pathLabel.Size=UDim2.new(1,0,0,42)
+    ui:button(section,'Копировать путь к JSON',function()
+        if self.lastPath and type(setclipboard)=='function' then setclipboard(self.lastPath) end
+    end)
+    local help=ui:label(section,'Включи запись перед боем. После выключения отправь JSON для анализа. Запись не меняет тайминги автоматически.',12)
+    help.TextWrapped=true;help.Size=UDim2.new(1,0,0,42)
+    local function emit(s,event)
+        if not s.running then return end
+        event.t=rounded(os.clock()-s.started)
+        s.events[#s.events+1]=event;s.total+=1
+    end
+    local function flush(s,finish)
+        if s.closed then return true end
+        local ok,err=pcall(function()
+            local lines={}
+            for _,v in ipairs(s.events) do lines[#lines+1]=http:JSONEncode(v) end
+            local payload=table.concat(lines,',\n')
+            if #lines>0 then payload=(s.written>0 and ',\n' or '')..payload end
+            if finish then payload..='\n]}\n' end
+            if payload~='' then appendfile(s.path,payload) end
+            s.written+=#lines;table.clear(s.events)
+            if finish then s.closed=true end
+        end)
+        if not ok then self.lastError=tostring(err);return false end
+        self.lastError=nil;return true
+    end
+    local function actorFor(o)
+        local node=o.Parent;local model
+        local world=workspace:FindFirstChild('World');local entities=world and world:FindFirstChild('Entities')
+        while node and node~=workspace do
+            if node:IsA('Model') then
+                model=model or node
+                if node.Parent==entities or players:GetPlayerFromCharacter(node) then return node end
+            end
+            node=node.Parent
+        end
+        return model
+    end
+    local function actorId(s,model,fallback)
+        local o=model or fallback
+        if s.actors[o] then return s.actors[o] end
+        s.actorCount+=1;local id=s.actorCount;s.actors[o]=id
+        local target=model and api.registry.targets[model]
+        local attrs={}
+        for _,k in ipairs({'Curse','CurseUser','CurseName','CurseUserName','CurseBeast','Beast','Boss','Faction','Weapon','Technique','KaisenName','DisplayName'}) do
+            local v=o:GetAttribute(k)
+            if type(v)=='string' or type(v)=='boolean' or type(v)=='number' then attrs[k]=v end
+        end
+        emit(s,{type='actor',actor=id,path=o:GetFullName(),name=target and target.name or o.Name,category=target and target.category,localPlayer=model==me.Character,attrs=attrs})
+        return id
+    end
+    local function stateOf(t)
+        return {pos=rounded(t.TimePosition),speed=rounded(t.Speed),weight=rounded(t.WeightCurrent),length=rounded(t.Length),loop=t.Looped}
+    end
+    local function snapshot(s,injured)
+        local out={}
+        local part=injured and injured.RootPart
+        for track,row in pairs(s.tracks) do
+            if track.IsPlaying and not track.Looped then
+                local v=stateOf(track);v.track=row.serial;v.id=row.id;v.actor=row.actor
+                local model=row.model;local h=model and model:FindFirstChildWhichIsA('Humanoid')
+                local root=(h and h.RootPart) or (model and model.PrimaryPart)
+                if root and part then v.distance=rounded((root.Position-part.Position).Magnitude) end
+                out[#out+1]=v
+            end
+        end
+        return out
+    end
+    local function closeTrack(s,t,why)
+        local row=s.tracks[t];if not row then return end
+        local e=stateOf(t);e.type='track_end';e.track=row.serial;e.reason=why;emit(s,e)
+        disconnect(row.stop);disconnect(row.loop);s.tracks[t]=nil
+    end
+    local function queueAsset(s,id,path)
+        if not id or s.assets[id] then return end
+        s.assets[id]=true;s.assetCount+=1
+        s.queue[#s.queue+1]={id=id,path=path}
+    end
+    local function observe(s,animator,t,existing)
+        if not s.running then return end
+        if s.tracks[t] then
+            if existing then return end
+            closeTrack(s,t,'replay')
+        end
+        local anim=t.Animation;local id=anim and anim.AnimationId:match('%d+')
+        local model=actorFor(animator);local actor=actorId(s,model,animator)
+        s.trackCount+=1;local serial=s.trackCount
+        local row={serial=serial,actor=actor,model=model,animator=animator,id=id,speed=t.Speed}
+        s.tracks[t]=row
+        local v=stateOf(t);v.type='track_start';v.track=serial;v.actor=actor;v.id=id;v.animation=anim and anim:GetFullName();v.priority=t.Priority.Name;v.existing=existing
+        emit(s,v);queueAsset(s,id,v.animation)
+        row.stop=t.Stopped:Connect(function() closeTrack(s,t,'stopped') end)
+        row.loop=t.DidLoop:Connect(function() emit(s,{type='track_loop',track=serial,pos=rounded(t.TimePosition)}) end)
+    end
+    local function attach(s,o)
+        if not s.running or not o.Parent or s.watched[o] then return end
+        if o:IsA('Animator') then
+            s.watched[o]=o.AnimationPlayed:Connect(function(t) observe(s,o,t,false) end)
+            for _,t in ipairs(o:GetPlayingAnimationTracks()) do observe(s,o,t,true) end
+        elseif o:IsA('Humanoid') then
+            local previous=o.Health;local actor=actorId(s,actorFor(o),o)
+            s.watched[o]=o.HealthChanged:Connect(function(hp)
+                if not s.running then return end
+                local lost=hp<previous
+                local e={type='health',actor=actor,from=rounded(previous),to=rounded(hp),max=rounded(o.MaxHealth)}
+                if lost then e.active=snapshot(s,o);e.parry=table.clone(metrics());s.damage+=1 end
+                previous=hp;emit(s,e)
+            end)
+        end
+    end
+    local function detach(s,o)
+        if s.watched[o] then disconnect(s.watched[o]);s.watched[o]=nil end
+        if o:IsA('Animator') then for t,row in pairs(s.tracks) do if row.animator==o then closeTrack(s,t,'unloaded') end end end
+    end
+    local function close(s,reason)
+        if not s.running then return end
+        for t in pairs(s.tracks) do closeTrack(s,t,'recording_stop') end
+        emit(s,{type='end',reason=reason,tracks=s.trackCount,assets=s.assetCount,assetsResolved=s.resolved,damage=s.damage,metrics=table.clone(metrics())})
+        s.running=false
+        disconnect(s.added);disconnect(s.removing)
+        for _,c in pairs(s.watched) do disconnect(c) end;table.clear(s.watched)
+        table.clear(s.tracks);table.clear(s.queue)
+        flush(s,true)
+    end
+    function self:stop(reason)
+        local s=self.session
+        if s then close(s,reason or 'manual') end
+    end
+    function self:start()
+        if self.session and self.session.running then return true end
+        if self.session and not self.session.closed then
+            if not flush(self.session,true) then return false end
+        end
+        if type(writefile)~='function' or type(appendfile)~='function' or type(makefolder)~='function' then
+            self.lastError='Нужны writefile, appendfile и makefolder';return false
+        end
+        local folder='CalamityRecorder'
+        local path=folder..'/attacks_'..game.PlaceId..'_'..os.time()..'_'..http:GenerateGUID(false)..'.json'
+        local header={schema=1,universe=game.GameId,place=game.PlaceId,version=game.PlaceVersion,script=api.version,utc=os.time(),clock='seconds since start; positions in animation seconds'}
+        local ok,err=pcall(function()
+            if not isfolder(folder) then makefolder(folder) end
+            local json=http:JSONEncode(header);writefile(path,json:sub(1,-2)..',"events":[\n')
+        end)
+        if not ok then self.lastError=tostring(err);return false end
+        local s={path=path,running=true,closed=false,started=os.clock(),events={},written=0,total=0,trackCount=0,actorCount=0,assetCount=0,resolved=0,damage=0,actors=setmetatable({},{__mode='k'}),tracks={},watched={},queue={},assets={}}
+        self.session=s;self.lastPath=path;self.lastError=nil
+        pathLabel.Text=path
+        s.added=workspace.DescendantAdded:Connect(function(o) attach(s,o) end)
+        s.removing=workspace.DescendantRemoving:Connect(function(o) detach(s,o) end)
+        task.spawn(function()
+            local descendants=workspace:GetDescendants()
+            for i,o in ipairs(descendants) do
+                if not s.running then return end
+                if o:IsA('Animator') or o:IsA('Humanoid') then attach(s,o) end
+                if i%800==0 then task.wait() end
+            end
+            table.clear(descendants)
+        end)
+        task.spawn(function()
+            while s.running do
+                local nextAsset=table.remove(s.queue,1)
+                if not nextAsset then task.wait(.25)
+                else
+                    local ok,result=pcall(function()
+                        local seq=provider:GetKeyframeSequenceAsync('rbxassetid://'..nextAsset.id)
+                        local marks={};local duration=0
+                        for _,f in ipairs(seq:GetKeyframes()) do
+                            duration=math.max(duration,f.Time)
+                            if f.Name~='Keyframe' then marks[#marks+1]={name=f.Name,pos=rounded(f.Time),kind='keyframe'} end
+                            for _,m in ipairs(f:GetMarkers()) do marks[#marks+1]={name=m.Name,pos=rounded(f.Time),value=m.Value,kind='marker'} end
+                        end
+                        return {type='asset',id=nextAsset.id,path=nextAsset.path,marks=marks,duration=rounded(duration),loop=seq.Loop}
+                    end)
+                    if not s.running then return end
+                    s.resolved+=1
+                    emit(s,ok and result or {type='asset_error',id=nextAsset.id,error=tostring(result)})
+                    task.wait(.08)
+                end
+            end
+        end)
+        return true
+    end
+    function self:parry(kind,id,left)
+        local s=self.session
+        if s and s.running then emit(s,{type='parry_input',action=kind,id=id,remainingMs=rounded(left)}) end
+    end
+    state:subscribe(function(k)
+        if k~='recordAttacks' then return end
+        if state:get(k) then
+            if not self:start() then state:set(k,false) end
+        else self:stop('manual') end
+    end)
+    ui:button(section,'Сохранить JSON сейчас',function()
+        if self.session and not self.session.closed then
+            if self.session.running then state:set('recordAttacks',false)
+            else flush(self.session,true) end
+        end
+    end)
+    local elapsed=0
+    ctx:connect(game:GetService('RunService').Heartbeat,function(dt)
+        elapsed+=dt;if elapsed<1 then return end;elapsed=0
+        local s=self.session
+        if s and s.running then
+            for t,row in pairs(s.tracks) do
+                if not t.IsPlaying then closeTrack(s,t,'not_playing')
+                elseif row.speed~=t.Speed then
+                    row.speed=t.Speed;emit(s,{type='track_speed',track=row.serial,pos=rounded(t.TimePosition),speed=rounded(t.Speed)})
+                end
+            end
+            if not flush(s,false) then
+                close(s,'disk_error');state:set('recordAttacks',false)
+            end
+        end
+        if self.lastError then status.Text='Ошибка записи: '..self.lastError
+        elseif s then status.Text=(s.running and 'ЗАПИСЬ ИДЁТ' or (s.closed and 'JSON СОХРАНЁН' or 'JSON НЕ ЗАКРЫТ'))..' · '..s.trackCount..' анимаций · '..s.damage..' потерь HP · '..s.resolved..'/'..s.assetCount..' клипов'
+        else status.Text='Запись выключена' end
+    end)
+    return self
+end
+return Recorder
+
+end
 modules['Tools'] = function()
 local Tools={}
+local Recorder=import('Recorder')
 local AttackTimings=import('AttackTimings')
 local AttackWarnings=import('AttackWarnings')
 local Selection=import('Selection')
@@ -1851,7 +2096,7 @@ function Tools.report(t,base)
     if #lines==0 then return 'Нет доступных характеристик' end
     return table.concat(lines,'\n')
 end
-local binds={{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись атак'}}
+local binds={{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
 Tools.binds=binds
 function Tools.new(api)
     local ctx,s,registry=api.window,api.state,api.registry
@@ -1898,6 +2143,7 @@ function Tools.new(api)
     ui:slider(fight,'Упреждение, мс','leadMs',0,400,5)
     ui:slider(fight,'Держать F, мс','holdMs',30,400,5)
     local status=ui:label(fight,'',13)
+    self.recorder=Recorder.new(api,page,function() return self.metrics end)
     local train=ui:section(page,'КАЛИБРОВКА ПО ПОТЕРЕ HP')
     ui:toggle(train,'Записывать атаки','captureHits')
     local help=ui:label(train,'Получи одиночный удар рядом с противником. Проверь запись и подтверди её. Для каждого удара сохраняется позиция в анимации.',13)
@@ -2067,7 +2313,7 @@ function Tools.new(api)
         if down then
             local ok,result=pcall(sendUp,0x46)
             ok=ok and result~=false
-            down=not ok; if ok then self.metrics.releases+=1 end
+            down=not ok; if ok then self.metrics.releases+=1; self.recorder:parry('release',self.metrics.lastId,nil) end
             if not ok then capable=false;flash('Ошибка отпускания F') end
         end
     end
@@ -2110,7 +2356,7 @@ function Tools.new(api)
                 pressActor.fired[pressIndex]=true
                 local ok,result=pcall(sendDown,0x46)
                 if ok and result~=false then
-                    self.metrics.presses+=1; self.metrics.lastId=pressActor.id; self.metrics.lastTime=pressTime; down=true;lastPress=now;releaseAt=now+clamp(s:get('holdMs'),30,400)/1000
+                    self.metrics.presses+=1; self.metrics.lastId=pressActor.id; self.metrics.lastTime=pressTime; self.recorder:parry('press',pressActor.id,pressTime); down=true;lastPress=now;releaseAt=now+clamp(s:get('holdMs'),30,400)/1000
                 else capable=false;flash('Ошибка ввода F') end
             end
         end
@@ -2169,7 +2415,7 @@ function Tools.new(api)
         end
         if down or next(active) or alert.Visible then predict(now,origin()) end
     end)
-    function self:stop() self.alive=false;release();disconnect() end
+    function self:stop() self.alive=false;release();self.recorder:stop('script_stop');disconnect() end
     return self
 end
 return Tools
@@ -2194,13 +2440,14 @@ if env.CalamityObsidian then
     end
 end
 local state=State.new()
+state:set('recordAttacks',false)
 local ctx=Window.new(state)
 local selection=Selection.new(state)
 local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.3'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.4'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
