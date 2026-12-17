@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.4.0 / generated from src/*.luau
+-- Calamity Obsidian 1.4.1 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -14,7 +14,7 @@ State.defaults = {
     targetSearch='', onlySelected=false, selectedTargets={},
     levels=true, health=false,
     lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
-    attackWarn=false,autoParry=false,captureHits=false,fightPlayers=false,fightRange=18,
+    attackWarn=false,autoParry=false,assetTimings=true,captureHits=false,fightPlayers=false,fightRange=18,
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     bind_lootRadar='—',bind_attackWarn='—',bind_autoParry='—',bind_buildView='—',
     bind_enabled='—',bind_fullbright='—',bind_translate='—',bind_fovEnabled='—',bind_captureHits='—',
@@ -275,7 +275,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.0',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.1',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -393,7 +393,7 @@ Target.actionOriginal=setmetatable({},{__mode='k'})
 Target.prompts=setmetatable({},{__mode='kv'})
 Target.roots={
     {'Dropped','items'},{'HealthPacks','items'},{'PickupClient','items'},
-    {'InventoryCurses','curses'},{'CursedOrbs','curses'},
+    {'InventoryCurses','curses'},{'CursedOrbs','curses'},{'InventoryCurseBodies','curses'},
     {'Map.Setup.CurseSpawns','zones'},
 }
 Target.tags={InventoryCurse='curses',CursedOrb='curses'}
@@ -415,7 +415,7 @@ function Target.promptOwner(prompt)
     end
 end
 function Target.name(o)
-    for _,key in ipairs({'DisplayName','KaisenName','Name','CurseUserName'}) do
+    for _,key in ipairs({'CurseName','DisplayName','KaisenName','Name','CurseUserName'}) do
         local v=o:GetAttribute(key); if type(v)=='string' and v~='' then return v end
     end
     local h=o:FindFirstChildWhichIsA('Humanoid')
@@ -424,6 +424,15 @@ function Target.name(o)
 end
 -- Gate IDs and BossBack keys from v1304. Require a living rig, never a gate.
 local bossIds={choso=true,hanami=true,jogo=true,naoya=true,yuta=true,toji=true}
+function Target.isCurse(o)
+    local faction=o:GetAttribute('Faction')
+    local beast=o:GetAttribute('CurseBeast') or o:GetAttribute('Beast')
+    return o:GetAttribute('Curse')==true or o:GetAttribute('CurseUser')==true
+        or o:GetAttribute('CurseUserWild')==true or faction=='Curse' or faction=='CurseUser'
+        or type(o:GetAttribute('CurseUserName'))=='string'
+        or type(o:GetAttribute('CurseBeast'))=='string'
+        or beast=='Serpent' or beast=='Centipede' or beast=='Mantis' or beast=='Spider' or beast=='FlyHead'
+end
 function Target.classify(o)
     if game.GameId~=Target.universeId then return nil end
     local rig=o:FindFirstChildWhichIsA('Humanoid')
@@ -442,9 +451,11 @@ function Target.classify(o)
     for tag,category in pairs(Target.tags) do
         if collection:HasTag(o,tag) then return category,Target.name(o),'tag:'..tag end
     end
-    local beast=o:GetAttribute('CurseBeast') or o:GetAttribute('Beast')
-    if type(o:GetAttribute('CurseBeast'))=='string' or beast=='Serpent' or beast=='Centipede' then
-        return 'curses',Target.name(o)..' ['..tostring(beast)..']','measured curse template attribute'
+    if Target.isCurse(o) then
+        local beast=o:GetAttribute('CurseBeast') or o:GetAttribute('Beast')
+        local name=Target.name(o)
+        if type(beast)=='string' and beast~='' and name~=beast then name=name..' ['..beast..']' end
+        return 'curses',name,'measured Curse / CurseUser / Faction / Beast'
     end
     -- NPC rigs are checked before prompts, so living people with Loot prompts
     -- are never silently relabelled as items.
@@ -695,11 +706,18 @@ function Registry.new(state,ctx,selection)
     refreshRoots()
     local function candidate(o)
         if not o or not o:IsDescendantOf(workspace) then return end
-        if o:IsA('Humanoid') then o=o.Parent
+        if o:IsA('Humanoid') or o:IsA('AnimationController') then o=o.Parent
         elseif o:IsA('ProximityPrompt') then
             local prompt=o
             o=Target.promptOwner(o)
             if o then Target.prompts[o]=prompt end
+        end
+        -- Creature visuals may have their own AnimationController below the real actor.
+        local entities=Target.resolve('World.Entities')
+        if o and entities and o:IsDescendantOf(entities) then
+            local actor=o
+            while actor.Parent and actor.Parent~=entities do actor=actor.Parent end
+            if actor:IsA('Model') and actor.Parent==entities then o=actor end
         end
         if o and (o:IsA('Model') or o:IsA('BasePart') or o:IsA('Tool')) then self.candidates[o]=true end
     end
@@ -710,13 +728,13 @@ function Registry.new(state,ctx,selection)
             local started=os.clock()
             for i,o in ipairs(workspace:GetDescendants()) do
                 if not self.alive then return end
-                if o:IsA('Humanoid') or o:IsA('ProximityPrompt') or o:IsA('Tool') then candidate(o) end
+                if o:IsA('Humanoid') or o:IsA('AnimationController') or o:IsA('ProximityPrompt') or o:IsA('Tool') then candidate(o) end
                 local bindings=state:get('bindings')
                 if next(bindings) and bindings[o:GetFullName()] then candidate(o) end
                 if o:IsA('Model') or o:IsA('BasePart') then
                     if roots[o.Parent] then candidate(o) end
                 end
-                if o:IsA('Model') and (type(o:GetAttribute('CurseBeast'))=='string' or o:GetAttribute('Beast')=='Serpent' or o:GetAttribute('Beast')=='Centipede') then candidate(o) end
+                if o:IsA('Model') and Target.isCurse(o) then candidate(o) end
                 if i%800==0 then task.wait() end
             end
             self.scanning=false; self.lastScanSeconds=os.clock()-started
@@ -735,6 +753,8 @@ function Registry.new(state,ctx,selection)
     end
     function self:update()
         refreshRoots()
+        local entities=Target.resolve('World.Entities')
+        if entities then for _,o in ipairs(entities:GetChildren()) do if o:IsA('Model') then candidate(o) end end end
         local targets={}
         for _,p in ipairs(players:GetPlayers()) do
             if p~=players.LocalPlayer and p.Character and p.Character.Parent then targets[p.Character]={category='players',level=p:GetAttribute('Level'),name=p.DisplayName..' (@'..p.Name..')',selectionKey=selection:key(p.Character,p)} end
@@ -766,10 +786,10 @@ function Registry.new(state,ctx,selection)
     end
     ctx:connect(workspace.DescendantAdded,function(o)
         local bindings=state:get('bindings')
-        if o:IsA('Humanoid') or o:IsA('ProximityPrompt') or o:IsA('Tool') or (next(bindings) and bindings[o:GetFullName()]) then candidate(o) end
+        if o:IsA('Humanoid') or o:IsA('AnimationController') or o:IsA('ProximityPrompt') or o:IsA('Tool') or (next(bindings) and bindings[o:GetFullName()]) then candidate(o) end
         if o:IsA('Folder') or o:IsA('Configuration') then refreshRoots() end
         if roots[o.Parent] then candidate(o) end
-        if o:IsA('Model') then task.defer(function() if self.alive and o.Parent and (type(o:GetAttribute('CurseBeast'))=='string' or o:GetAttribute('Beast')=='Serpent' or o:GetAttribute('Beast')=='Centipede') then candidate(o) end end) end
+        if o:IsA('Model') then task.defer(function() if self.alive and o.Parent and Target.isCurse(o) then candidate(o) end end) end
     end)
     local collection=game:GetService('CollectionService')
     for tag in pairs(Target.tags) do
@@ -1586,8 +1606,140 @@ end
 return Translate
 
 end
+modules['AttackTimings'] = function()
+-- Live scan: Calamity 92364864530407 v1304. Client animation markers, not server hit validation.
+local data={
+    ['122448811740656']={350}, -- ReplicatedStorage.Animations.Weapons.Fist.Swings.1
+    ['134802543745542']={350}, -- ReplicatedStorage.Animations.Weapons.Fist.Swings.3
+    ['90904254724634']={350}, -- ReplicatedStorage.Animations.Weapons.Fist.Swings.2
+    ['84480899035485']={350}, -- ReplicatedStorage.Animations.Weapons.Fist.Swings.4
+    ['81261803191208']={583}, -- ReplicatedStorage.Animations.Weapons.Fist.Aerial
+    ['124516460444724']={450}, -- ReplicatedStorage.Animations.Weapons.Fist.Critical
+    ['115682836985352']={300}, -- ReplicatedStorage.Animations.Weapons.Staff.Swings.1
+    ['113845492952241']={317}, -- ReplicatedStorage.Animations.Weapons.Staff.Swings.3
+    ['76666617193590']={300}, -- ReplicatedStorage.Animations.Weapons.Staff.Swings.2
+    ['83079488772165']={367}, -- ReplicatedStorage.Animations.Weapons.Staff.Swings.4
+    ['73729788843634']={650}, -- ReplicatedStorage.Animations.Weapons.Staff.Aerial
+    ['139548950640534']={467,917}, -- ReplicatedStorage.Animations.Weapons.Staff.Critical
+    ['133980024879316']={350}, -- ReplicatedStorage.Animations.Weapons.Katana.Swings.1
+    ['138402579012853']={350}, -- ReplicatedStorage.Animations.Weapons.Katana.Swings.2
+    ['106699847175089']={350}, -- ReplicatedStorage.Animations.Weapons.Katana.Swings.3
+    ['114885965628069']={333}, -- ReplicatedStorage.Animations.Weapons.Katana.Swings.4
+    ['123960549713219']={617}, -- ReplicatedStorage.Animations.Weapons.Katana.Critical
+    ['95374094678404']={183}, -- ReplicatedStorage.Animations.Weapons.Katana.RunAttack
+    ['76738655875828']={350}, -- ReplicatedStorage.Animations.Weapons.Feral.Swings.1
+    ['117263180337470']={350}, -- ReplicatedStorage.Animations.Weapons.Feral.Swings.3
+    ['131264225104702']={350}, -- ReplicatedStorage.Animations.Weapons.Feral.Swings.2
+    ['79149957583697']={350}, -- ReplicatedStorage.Animations.Weapons.Feral.Swings.4
+    ['108196071946094']={267}, -- ReplicatedStorage.Animations.Weapons.Glock.Swings.1
+    ['99091954901506']={317}, -- ReplicatedStorage.Animations.Weapons.Glock.Swings.2
+    ['72353314044400']={217}, -- ReplicatedStorage.Animations.Weapons.Glock.Swings.3
+    ['113098899713813']={350}, -- ReplicatedStorage.Animations.Weapons.Glock.Swings.4
+    ['88092119912221']={333}, -- ReplicatedStorage.Animations.Weapons.Tanto.Swings.1
+    ['97159266591450']={350}, -- ReplicatedStorage.Animations.Weapons.Tanto.Swings.2
+    ['129219825970806']={350}, -- ReplicatedStorage.Animations.Weapons.Tanto.Swings.3
+    ['97871419492813']={367}, -- ReplicatedStorage.Animations.Weapons.Tanto.Swings.4
+    ['121027865171941']={50}, -- ReplicatedStorage.Animations.Weapons.Tanto.Aerial
+    ['91054245077721']={333}, -- ReplicatedStorage.Animations.Weapons.Tanto.RunAttack
+    ['85365041191524']={1000}, -- ReplicatedStorage.Animations.Weapons.Tanto.Critical
+    ['79483357195706']={350}, -- ReplicatedStorage.Animations.Skills.Strength.Upkick.Attempt
+    ['106690391433275']={394}, -- ReplicatedStorage.Animations.Skills.Strength.HookShot.Attempt
+    ['97654122824200']={467,583,700,833,950}, -- ReplicatedStorage.Animations.Skills.Strength.BulletBarrage.Attempt
+    ['129561981541982']={433}, -- ReplicatedStorage.Animations.Skills.Strength.Repress.Attempt
+    ['99551051517442']={850}, -- ReplicatedStorage.Animations.Skills.Strength.DivergentFist.Swing
+    ['136128444001420']={383}, -- ReplicatedStorage.Animations.Skills.Strength.Flurry.Attempt
+    ['137317973840654']={250,350,617,700,767,850,883,950}, -- ReplicatedStorage.Animations.Skills.Strength.BarrageSlam.Ground
+    ['80406198356392']={217}, -- ReplicatedStorage.Animations.Skills.Strength.BarrageSlam.AirReach
+    ['121789281576826']={167}, -- ReplicatedStorage.Animations.Skills.Strength.DropDownKick.Reach
+    ['118770947216425']={350}, -- ReplicatedStorage.Animations.Skills.Strength.TurboCombo.Reach
+    ['76277202144858']={600}, -- ReplicatedStorage.Animations.Skills.Strength.AxeKick.Kick
+    ['77923759256198']={717}, -- ReplicatedStorage.Animations.Skills.Strength.Snapback.Up
+    ['135303168185321']={583}, -- ReplicatedStorage.Animations.Skills.Strength.Suplex.Reach
+    ['129269403838253']={450,667,1233}, -- ReplicatedStorage.Animations.Skills.Strength.TripleKick.Kicks
+    ['91082787959647']={367}, -- ReplicatedStorage.Animations.Skills.Blood Manipulation.SlicingExorcism.Left
+    ['112181677768985']={367}, -- ReplicatedStorage.Animations.Skills.Blood Manipulation.SlicingExorcism.Right
+    ['127944602337005']={833}, -- ReplicatedStorage.Animations.Skills.Katana.BattoDraw.Draw
+    ['120284508523689']={383}, -- ReplicatedStorage.Animations.Skills.Katana.EveningMoon.Cut
+    ['139248688742108']={483,1133,1700}, -- ReplicatedStorage.Animations.Skills.Katana.ThreeStroke.Cuts
+    ['92985618493313']={533}, -- ReplicatedStorage.Animations.Skills.Katana.RisingCut.Up
+    ['75988948523640']={583}, -- ReplicatedStorage.Animations.Skills.Katana.RisingCut.Down
+    ['97698435476800']={217,500,833,1467,1833,2133,2533}, -- ReplicatedStorage.Animations.Skills.Katana.FullMoon.Cuts
+    ['122844540249568']={333,1017}, -- ReplicatedStorage.Animations.Skills.Katana.MoonGuard.Cut
+    ['73294739111751']={500}, -- ReplicatedStorage.Animations.Skills.Katana.WhirlingCut.Cut
+    ['105859478049882']={757}, -- ReplicatedStorage.Animations.Skills.Katana.RendingMoon.Cut
+    ['87354563021450']={667}, -- ReplicatedStorage.Animations.Skills.Tanto.ViperFang.Thrust
+    ['111715596474174']={617}, -- ReplicatedStorage.Animations.Skills.Tanto.ShadeStep.Step
+    ['109897397573410']={200}, -- ReplicatedStorage.Models.Weapons.DualPistols.Anims.Swings.1
+    ['123941658087022']={200}, -- ReplicatedStorage.Models.Weapons.DualPistols.Anims.Swings.2
+    ['132525400882417']={100}, -- ReplicatedStorage.Models.Weapons.DualPistols.Anims.Swings.3
+    ['95443048065332']={100}, -- ReplicatedStorage.Models.Weapons.DualPistols.Anims.Swings.4
+    ['139865248758004']={600}, -- ReplicatedStorage.Models.Weapons.DualPistols.Anims.Critical
+    ['93580845880082']={233}, -- ReplicatedStorage.Models.Weapons.Bow.Anims.Shot1
+    ['116036214859348']={367}, -- ReplicatedStorage.Models.Weapons.Rapier.Anims.Swings.1
+    ['123212570763147']={367}, -- ReplicatedStorage.Models.Weapons.Rapier.Anims.Swings.2
+    ['113221060146609']={383}, -- ReplicatedStorage.Models.Weapons.Rapier.Anims.Swings.3
+    ['72079164539979']={383}, -- ReplicatedStorage.Models.Weapons.Rapier.Anims.Swings.4
+    ['116313779610588']={383}, -- ReplicatedStorage.Models.Weapons.Axe.Anims.Swings.1
+    ['133885005498321']={367}, -- ReplicatedStorage.Models.Weapons.Axe.Anims.Swings.2
+    ['85837361060590']={417}, -- ReplicatedStorage.Models.Weapons.Axe.Anims.Swings.3
+    ['79203493319419']={417}, -- ReplicatedStorage.Models.Weapons.Axe.Anims.Swings.4
+    ['85179806198173']={817}, -- ReplicatedStorage.Models.Weapons.Axe.Anims.Critical
+    ['77614346729916']={400}, -- ReplicatedStorage.Models.Weapons.PlayfulCloud.Anims.Swings.1
+    ['92432336078269']={400}, -- ReplicatedStorage.Models.Weapons.PlayfulCloud.Anims.Swings.2
+    ['100221521555535']={417}, -- ReplicatedStorage.Models.Weapons.PlayfulCloud.Anims.Swings.3
+    ['113083274222386']={317}, -- ReplicatedStorage.Models.Weapons.PlayfulCloud.Anims.Swings.4
+    ['81177407930567']={900}, -- ReplicatedStorage.Models.Weapons.PlayfulCloud.Anims.Critical
+    ['79550318979253']={383}, -- ReplicatedStorage.Models.Weapons.SplitSoul.Anims.Swings.1
+    ['95544096191559']={383}, -- ReplicatedStorage.Models.Weapons.SplitSoul.Anims.Swings.2
+    ['115384582499378']={383}, -- ReplicatedStorage.Models.Weapons.SplitSoul.Anims.Swings.3
+    ['139313562097224']={367}, -- ReplicatedStorage.Models.Weapons.SplitSoul.Anims.Swings.4
+    ['122677797309770']={500}, -- ReplicatedStorage.Models.Weapons.SplitSoul.Anims.Critical
+    ['91689246956989']={317}, -- ReplicatedStorage.Models.Weapons.ThousandMiles.Anims.Swings.1
+    ['125533154447488']={300}, -- ReplicatedStorage.Models.Weapons.ThousandMiles.Anims.Swings.2
+    ['101881527397162']={317}, -- ReplicatedStorage.Models.Weapons.ThousandMiles.Anims.Swings.3
+    ['132824928477057']={283}, -- ReplicatedStorage.Models.Weapons.ThousandMiles.Anims.Swings.4
+    ['81118066680964']={383,817}, -- ReplicatedStorage.Models.Weapons.ThousandMiles.Anims.Critical
+    ['87976492209737']={400}, -- ReplicatedStorage.Models.Weapons.Kamutoke.Anims.Swings.1
+    ['73468041872357']={400}, -- ReplicatedStorage.Models.Weapons.Kamutoke.Anims.Swings.2
+    ['113674790364890']={417}, -- ReplicatedStorage.Models.Weapons.Kamutoke.Anims.Swings.3
+    ['87054292547448']={317}, -- ReplicatedStorage.Models.Weapons.Kamutoke.Anims.Swings.4
+    ['115817949566917']={900}, -- ReplicatedStorage.Models.Weapons.Kamutoke.Anims.Critical
+    ['124266843606231']={467,1067,1733}, -- ReplicatedStorage.Models.TenShadows.Mahoraga.Anims.Combo
+    ['99880351401811']={667}, -- ReplicatedStorage.Models.TenShadows.Mahoraga.Anims.Punch
+    ['70565915183174']={340}, -- ReplicatedStorage.Models.TenShadows.PiercingOx.Anims.Ram
+    ['73108512174860']={380}, -- ReplicatedStorage.Models.TenShadows.DivineDogWhite.Anims.Claw
+    ['92322175447312']={360}, -- ReplicatedStorage.Models.TenShadows.Toad.Anims.Lash
+    ['87843886115166']={367}, -- ReplicatedStorage.Models.Blood.Anims.TwinStreams
+    ['135198146086115']={440}, -- ReplicatedStorage.Models.Curses.FlyHead.Anims.Bite
+    ['76088161360647']={490}, -- ReplicatedStorage.Models.Curses.Serpent.Anims.Bite
+    ['121866472311028']={500}, -- ReplicatedStorage.Models.Curses.Serpent.Anims.Spit
+    ['80158729694011']={642}, -- ReplicatedStorage.Models.Curses.Serpent.Anims.Whip
+    ['74769367821449']={500}, -- ReplicatedStorage.Models.Curses.Spider.Anims.Bite
+    ['106802717844798']={860}, -- ReplicatedStorage.Models.Curses.Spider.Anims.Pounce
+    ['79639527463299']={620}, -- ReplicatedStorage.Models.Curses.Spider.Anims.Web
+    ['118900049975677']={720}, -- ReplicatedStorage.Models.Curses.Spider.Anims.Slam
+    ['80726661054920']={600,1000,1400}, -- ReplicatedStorage.Models.Curses.Spider.Anims.Spray
+    ['105010360915094']={500}, -- ReplicatedStorage.Models.Curses.Mantis.Anims.Slash
+    ['97236356899841']={360,760,1180}, -- ReplicatedStorage.Models.Curses.Mantis.Anims.Combo
+    ['95708904260365']={720}, -- ReplicatedStorage.Models.Curses.Mantis.Anims.Lunge
+    ['110801630580031']={780}, -- ReplicatedStorage.Models.Curses.Mantis.Anims.Reap
+    ['96976454821893']={400}, -- ReplicatedStorage.Models.Curses.Centipede.Anims.Bite
+    ['93560530128633']={950}, -- ReplicatedStorage.Models.Curses.Centipede.Anims.Rear
+    ['131402032639334']={360,700,1040}, -- ReplicatedStorage.Models.Curses.Centipede.Anims.Thrash
+    ['77659350431887']={550}, -- ReplicatedStorage.Models.Rika.Anims.Punch
+    ['76522996093114']={100}, -- ReplicatedStorage.Models.Rush.Anims.RushSlam
+    ['123273141313804']={267}, -- ReplicatedStorage.Models.MahoragaBoss.Anims.MahoCut2
+    ['77073120802806']={283}, -- ReplicatedStorage.Models.MahoragaBoss.Anims.MahoCut1
+    ['113219861686838']={267}, -- ReplicatedStorage.Models.MahoragaBoss.Anims.MahoCut3
+    ['121507358005351']={850}, -- ReplicatedStorage.Models.MahoragaBoss.Anims.MahoStraight
+    ['76853936056137']={617,1000}, -- ReplicatedStorage.Models.MahoragaBoss.Anims.MahoTwoStrike
+}
+return data
+
+end
 modules['Tools'] = function()
 local Tools={}
+local AttackTimings=import('AttackTimings')
 local Selection=import('Selection')
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
 local function finite(n) return type(n)=='number' and n==n and math.abs(n)<1e9 end
@@ -1655,7 +1807,7 @@ function Tools.new(api)
     local me=game:GetService('Players').LocalPlayer
     local input=game:GetService('UserInputService')
     local run=game:GetService('RunService')
-    local self={alive=true}
+    local self={alive=true,metrics={presses=0,releases=0,observed=0,known=0}}
     local focused=true
     local function hud(name,x,y,w,h)
         local f=ui:make('Frame',{Name=name,Visible=false,BackgroundColor3=ui.colors.bg,BackgroundTransparency=.14,BorderSizePixel=0,AnchorPoint=Vector2.new(x,0),Position=UDim2.new(x,x==1 and -12 or 0,y,0),Size=UDim2.fromOffset(w,h),ZIndex=1},ctx.gui)
@@ -1688,6 +1840,7 @@ function Tools.new(api)
     local fight=ui:section(page,'АТАКИ И ПАРИРОВАНИЕ')
     ui:toggle(fight,'Индикатор атак','attackWarn')
     ui:toggle(fight,'AutoParry · блок F','autoParry')
+    ui:toggle(fight,'Тайминги из анимаций','assetTimings')
     ui:toggle(fight,'Учитывать игроков','fightPlayers')
     ui:slider(fight,'Радиус, studs','fightRange',4,80,1)
     ui:slider(fight,'Упреждение, мс','leadMs',0,400,5)
@@ -1776,12 +1929,17 @@ function Tools.new(api)
         radar.Size=UDim2.fromOffset(245,31+22*math.min(6,#list))
     end
     local active,connections={},{}
+    local function timings(id)
+        local manual=s:get('hitTimes')[id]
+        if manual then return {manual} end
+        if s:get('assetTimings') and game.GameId==10771959469 and game.PlaceId==92364864530407 then return AttackTimings[id] end
+    end
     local ownHum,healthConn,lastHp
     local function valid(o,root)
         local t=registry.targets[o]
-        if not t or not root or not o.Parent or not t.humanoid or t.humanoid.Health<=0 then return end
+        if not t or not root or not o.Parent or (t.humanoid and t.humanoid.Health<=0) then return end
         if t.category=='players' and not s:get('fightPlayers') then return end
-        local r=o:FindFirstChild('HumanoidRootPart') or t.humanoid.RootPart
+        local r=o:FindFirstChild('HumanoidRootPart') or (t.humanoid and t.humanoid.RootPart) or (o:IsA('Model') and o.PrimaryPart)
         if not r then return end
         local diff=root.Position-r.Position
         if diff.Magnitude<=s:get('fightRange') and (diff.Magnitude<.1 or r.CFrame.LookVector:Dot(diff.Unit)>.25) then return diff.Magnitude end
@@ -1807,8 +1965,8 @@ function Tools.new(api)
         local id=anim and anim.AnimationId:match('%d+')
         local t=registry.targets[o]
         if not t or not id or track.Looped then return end
-        if s:get('hitTimes')[id] or s:get('captureHits') or s:get('attackWarn') then
-            active[track]={o=o,id=id,name=t.name,started=os.clock(),fired=false}
+        if timings(id) or s:get('captureHits') or s:get('attackWarn') then
+            active[track]={o=o,id=id,name=t.name,started=os.clock(),fired={}}; self.metrics.observed+=1; if timings(id) then self.metrics.known+=1 end
         end
     end
     local function disconnect()
@@ -1826,15 +1984,23 @@ function Tools.new(api)
         local keep={}
         for o,t in pairs(registry.targets) do
             local hum=t.humanoid
-            if hum and hum.Parent and hum.Health>0 and (t.category~='players' or s:get('fightPlayers')) then
-                local part=hum.RootPart
-                local animator=hum:FindFirstChildOfClass('Animator')
-                if animator and part and (root.Position-part.Position).Magnitude<=s:get('fightRange')+35 then
-                    keep[animator]=true
-                    if not connections[animator] then
-                        local model=o
-                        connections[animator]=animator.AnimationPlayed:Connect(function(track) observe(model,track) end)
-                        for _,track in ipairs(animator:GetPlayingAnimationTracks()) do observe(model,track) end
+            if o:IsA('Model') and (not hum or hum.Health>0) and (t.category~='players' or s:get('fightPlayers')) then
+                local part=(hum and hum.RootPart) or o.PrimaryPart
+                if part and (root.Position-part.Position).Magnitude<=s:get('fightRange')+35 then
+                    local function attach(animator)
+                        if not animator then return end
+                        keep[animator]=true
+                        if not connections[animator] then
+                            local model=o
+                            connections[animator]=animator.AnimationPlayed:Connect(function(track) observe(model,track) end)
+                            for _,track in ipairs(animator:GetPlayingAnimationTracks()) do observe(model,track) end
+                        end
+                    end
+                    if hum then attach(hum:FindFirstChildOfClass('Animator')) end
+                    if t.category=='curses' then
+                        local beast=o:FindFirstChild('Beast') or o
+                        local controller=beast:FindFirstChildWhichIsA('AnimationController',true)
+                        if controller then attach(controller:FindFirstChildOfClass('Animator')) end
                     end
                 end
             end
@@ -1849,7 +2015,7 @@ function Tools.new(api)
         if down then
             local ok,result=pcall(sendUp,0x46)
             ok=ok and result~=false
-            down=not ok
+            down=not ok; if ok then self.metrics.releases+=1 end
             if not ok then capable=false;flash('Ошибка отпускания F') end
         end
     end
@@ -1860,15 +2026,20 @@ function Tools.new(api)
     ctx:connect(input.WindowFocused,function() focused=true end)
     local function predict(now,root)
         if down and (now>=releaseAt or not root or not ready()) then release() end
-        local best,attacker,unknown
+        local best,attacker,unknown,pressTime,pressActor,pressIndex
         for track,v in pairs(active) do
             if not track.IsPlaying or track.Looped or not v.o.Parent or not registry.targets[v.o] then
                 active[track]=nil
             elseif valid(v.o,root) then
-                local impact=s:get('hitTimes')[v.id]
-                if impact then
-                    local left=Tools.remaining(track,impact)
-                    if left and left>=0 and left<=1200 and (not best or left<best) then best=left;attacker=v end
+                local impacts=timings(v.id)
+                if impacts then
+                    for index,impact in ipairs(impacts) do
+                        local left=Tools.remaining(track,impact)
+                        if left and left>=0 and left<=1200 then
+                            if not best or left<best then best=left;attacker=v end
+                            if not v.fired[index] and (not pressTime or left<pressTime) then pressTime=left;pressActor=v;pressIndex=index end
+                        end
+                    end
                 elseif now-v.started<.45 and track.Priority.Name:match('^Action') then unknown=v end
             end
         end
@@ -1877,12 +2048,12 @@ function Tools.new(api)
             warning.TextColor3=best and Color3.fromHex('E47777') or Color3.fromHex('C49A58')
             warning.Text=best and string.format('УДАР   %.0f мс   /   %s',best,attacker.name) or 'Возможная атака · '..unknown.name
         end
-        if best and not attacker.fired and best<=s:get('leadMs')+8 and s:get('autoParry') and capable and ready() then
-            attacker.fired=true
+        if pressTime and pressTime<=s:get('leadMs')+8 and s:get('autoParry') and capable and ready() then
             if not down and now-lastPress>.12 and not input:IsKeyDown(Enum.KeyCode.F) then
+                pressActor.fired[pressIndex]=true
                 local ok,result=pcall(sendDown,0x46)
                 if ok and result~=false then
-                    down=true;lastPress=now;releaseAt=now+clamp(s:get('holdMs'),30,400)/1000
+                    self.metrics.presses+=1; self.metrics.lastId=pressActor.id; self.metrics.lastTime=pressTime; down=true;lastPress=now;releaseAt=now+clamp(s:get('holdMs'),30,400)/1000
                 else capable=false;flash('Ошибка ввода F') end
             end
         end
@@ -1891,12 +2062,13 @@ function Tools.new(api)
         local lines={}
         for id,ms in pairs(s:get('hitTimes')) do lines[#lines+1]=id..' · '..ms..' мс' end
         table.sort(lines);saved.Text=table.concat(lines,'\n')
-        status.Text=not capable and 'Ввод F недоступен · нужны keypress и keyrelease' or (#lines==0 and 'AutoParry ждёт подтверждённого тайминга' or 'Таймингов сохранено · '..#lines)
+        local count=0; if s:get('assetTimings') then for _ in pairs(AttackTimings) do count+=1 end end
+        status.Text=not capable and 'Ввод F недоступен · нужны keypress и keyrelease' or ('Метки анимаций: '..count..' · вручную: '..#lines)
     end
     refresh()
     s:subscribe(function(k)
-        if k=='hitTimes' then
-            for _,v in pairs(active) do v.fired=true end
+        if k=='hitTimes' or k=='assetTimings' then
+            table.clear(active)
             refresh()
         end
         if k=='autoParry' then
@@ -1971,7 +2143,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.0'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.1'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
