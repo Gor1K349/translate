@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.3.0 / generated from src/*.luau
+-- Calamity Obsidian 1.3.1 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -942,7 +942,158 @@ end
 return World
 
 end
+modules['Journal'] = function()
+local Journal={}
+local phrases={
+    ["Veil Boss: Jogo"]="Босс за завесой — Дзёго",
+    ["VEIL BOSS"]="БОСС ЗА ЗАВЕСОЙ",
+    ["The Old Mine"]="Старая шахта",
+    ["Go down the Old Mine in the Frozen North, through the mist and all the way to the hot end."]="Спустись в Старую шахту на Ледяном Севере. Пройди сквозь туман до самого пекла.",
+    ["A special grade disaster curse with a volcano for a head. Everything he does burns, and a lot of it keeps burning."]="Проклятие особого ранга с вулканом вместо головы. Поджигает всё вокруг, и огонь долго не гаснет.",
+    ["Locate"]="На карте",
+    ["Veil Boss: Hanami"]="Босс за завесой — Ханами",
+    ["The Amber Woods"]="Янтарный лес",
+    ["In the southeast of the Amber Woods, go through the mist into the canyon that's grown shut."]="На юго-востоке Янтарного леса пройди сквозь туман в заросший каньон.",
+    ["A special grade disaster curse of the forest. Roots, buds that drink cursed energy, and a body you'll hurt your hands on."]="Лесное проклятие особого ранга. Берегись корней и бутонов, поглощающих проклятую энергию. О его тело можно разбить кулаки.",
+    ["Veil Boss: Choso"]="Босс за завесой — Тёсо",
+    ["The Cave"]="Пещера",
+    ["Go in at the big stone doorway in The Cave's cliff. Down the stairs, through the mist."]="Войди в каменные ворота в скале у Пещеры. Спустись по лестнице и пройди сквозь туман.",
+    ["A Special Grade who fights with his own blood. Far tougher than anything on the roads."]="Противник особого ранга. Сражается собственной кровью и гораздо сильнее тех, кого встретишь на дорогах.",
+    ["Boss: Yuta Okkotsu"]="Босс — Юта Оккоцу",
+    ["CHALLENGE BOSS"]="ИСПЫТАНИЕ",
+    ["The woods south of Kagenuma"]="Лес к югу от Кагэнумы",
+    ["Go to the woods south of Kagenuma, past the river. He trains there."]="Иди в лес за рекой к югу от Кагэнумы. Он тренируется там.",
+    ["A special grade sorcerer with a katana, and Rika fights beside him."]="Маг особого ранга с катаной. Вместе с ним сражается Рика.",
+    ["Boss: Naoya Zenin"]="Босс — Наоя Дзэнин",
+    ["The Zen'in Estate"]="Поместье Дзэнин",
+    ["Go to the Zen'in Estate. He waits in the courtyard in front of the main hall."]="Отправляйся в поместье Дзэнин. Он ждёт во дворе перед главным залом.",
+    ["The Zenin heir. Projection Sorcery and fast hands, and he gets faster the longer it goes."]="Наследник Дзэнин владеет магией проекций и быстро бьёт. Чем дольше бой, тем он быстрее.",
+    ["Boss: Toji Fushiguro"]="Босс — Тодзи Фусигуро",
+    ["The river, northwest of The Old Hospital"]="Река к северо-западу от Старой больницы",
+    ["Go to the clearing by the river, northwest of The Old Hospital. He's out there by himself."]="Иди на поляну у реки к северо-западу от Старой больницы. Он там один.",
+    ["No cursed energy at all, so you won't feel him coming. A chain, a spear that goes through any technique, and a gun."]="У него нет проклятой энергии. Ты не почувствуешь его приближения. Вооружён цепью, пистолетом и копьём, пробивающим любую технику.",
+    ["Cursed Warehouse"]="Проклятый склад",
+    ["RAID"]="РЕЙД",
+    ["Jujutsu Tech"]="Школа магии",
+    ["Its ring is by Jujutsu High. Step into its ring with your party."]="Войди с группой в круг у школы магии.",
+    ["Thieves broke into the school's storehouse. Every cursed object still there at the end is loot."]="Воры проникли на школьный склад. Все проклятые предметы, оставшиеся к концу боя, станут добычей.",
+    ["Ton Room"]="Зал Тон",
+    ["Its ring is by the Zen'in estate. Step into its ring with your party."]="Войди с группой в круг у поместья Дзэнин.",
+    ["The Kukuru Unit holds the hall, and they toughen up for a stronger party."]="Зал охраняет отряд Кукуру. Чем сильнее группа, тем сильнее противники.",
+    ["Disciplinary Pit"]="Яма наказаний",
+    ["The Old Quarry"]="Старый карьер",
+    ["The curses come in waves, and every fifth wave brings a stronger one."]="Проклятия идут волнами. Каждую пятую волну появляется более сильное проклятие.",
+    ["The Criminal Underworld"]="Преступный мир",
+    ["Kagenuma"]="Кагэнума",
+    ["Ask around Kagenuma's market"]="Расспроси людей на рынке Кагэнумы",
+    ["There are cursed charms for sale in Kagenuma, and people are buying them."]="В Кагэнуме торгуют проклятыми амулетами, и на них есть спрос.",
+    ["Track"]="Следить",
+    ["Late Again"]="Снова опоздание",
+    ["Outside Kagenuma"]="За пределами Кагэнумы",
+    ["Pick up Nao's parcels"]="Подбери посылки Нао",
+    ["She dropped the bag in the trees north of town. The clock starts when you lift it."]="Она обронила сумку среди деревьев к северу от города. Отсчёт начнётся, когда поднимешь её.",
+    ["Ripped From the Inside"]="Разорван изнутри",
+    ["The Climbers' Camp"]="Лагерь альпинистов",
+    ["Follow the drag marks"]="Иди по следам волочения",
+    ["Loose Thread"]="Оборванная нить",
+    ["LEAD"]="ЗАЦЕПКА",
+    ["The Barrier Shrine"]="Святилище барьера",
+    ["Ask any of the Kamo Clan's people about it."]="Расспроси об этом кого-нибудь из клана Камо.",
+    ["Take it"]="Взять",
+    ["Go see Riku"]="Найди Рику",
+    ["Leaf Sweeper"]="Уборщик листьев",
+    ["\"There's a village out west called Kuchiba, through the gorge past the school. A boy there named Riku keeps calling about his leaves. I'm sorry, I don't know either.\""]="«На западе, за ущельем по ту сторону школы, есть деревня Кутиба. Мальчик по имени Рику всё звонит из-за каких-то листьев. Прости, я тоже ничего не понимаю».",
+    ["Go see Tetsu"]="Найди Тэцу",
+    ["Hunter"]="Охотник",
+    ["\"A hunter at the Cabins, Tetsu, says his partner went up to the old watchtower and hasn't come down since. Could you go and see him?\""]="«Охотник Тэцу из посёлка у хижин говорит, что его напарник поднялся на старую дозорную башню и так и не вернулся. Навестишь Тэцу?»",
+    ["Ayaka Akiyama hasn't forgotten you"]="Аяка Акияма тебя не забыла",
+    ["THREATS"]="УГРОЗЫ",
+    ["They know what you did. They may come for you on a job."]="Они знают о твоём поступке. Могут напасть во время задания.",
+    ["The Zen'in want you dead"]="Клан Дзэнин желает тебе смерти",
+    ["Do something for them, or stay off their land. They may come for you on a job."]="Помоги им или держись подальше от их земель. Они могут напасть во время задания.",
+    ["Next"]="Далее",
+    ["G E T T I N G   S T R O N G E R"]="Как стать сильнее",
+    ["Clock in for your assessment"]="Зарегистрируйся на аттестацию",
+    ["A R O U N D   Y O U"]="Рядом с тобой",
+    ["Gen could use a hand"]="Гэну нужна помощь",
+    ["Please don't tell the teachers about this."]="Пожалуйста, не рассказывай об этом учителям.",
+    ["First-year"]="Первый курс",
+    ["Search..."]="Поиск…",
+    ["Search…"]="Поиск…",
+    ["New"]="Новое",
+    ["Mammoth curse: Spider Mother"]="Гигантское проклятие — Мать пауков",
+    ["Mammoth curse"]="Гигантское проклятие",
+    ["The Old Hospital"]="Старая больница",
+    ["It's out at the Old Hospital. Everyone there is in the fight."]="Оно у Старой больницы. В бою участвуют все, кто там находится.",
+    ["A mammoth curse. Way stronger than its grade says."]="Огромное проклятие. Гораздо сильнее, чем можно судить по рангу.",
+    ["Up now."]="Доступен.",
+    ["Your party gets asked to come in with you if they're close to the mist."]="Союзники у тумана получат приглашение войти с тобой.",
+    ["Your party mates near him fight with you. Nobody else can step in."]="С тобой сражаются только ближайшие участники группы.",
+    ["Up to 4 people. Your party goes in together."]="До 4 человек. Группа входит вместе.",
+    ["You haven't cleared it yet."]="Ещё не пройдено.",
+    ["You haven't been in yet."]="Ты здесь ещё не был.",
+    ["It never ends. Go as deep as you can."]="Бесконечный режим. Продержись как можно дольше.",
+    ["10 waves, then Hanami."]="10 волн, затем Ханами.",
+    ["15 waves of the Kukuru Unit, then Ogi Zen'in."]="15 волн отряда Кукуру, затем Оги Дзэнин.",
+    ["It gets tougher for a stronger party."]="Сложность растёт с силой группы.",
+    ["Untrack"]="Не следить",
+    ["Goodbye"]="До встречи",
+    ["Never mind"]="Неважно",
+    ["What happened?"]="Что случилось?",
+    ["I'll help."]="Я помогу.",
+    ["Tell me more."]="Расскажи подробнее.",
+    ["Thanks."]="Спасибо.",
+    ["Leave"]="Уйти",
+}
+local function key(t)
+    return (t:lower():gsub('’',"'"):gsub('‘',"'"):gsub('%s+',''))
+end
+local entries={}
+for en,ru in pairs(phrases) do entries[key(en)]=ru end
+local tabs={quests='Задания',questbook='Книга',bestiary='Бестиарий',people='Люди',factions='Фракции',places='Места',guide='Гид',claimall='Забрать всё'}
+local dirs={north='север',south='юг',west='запад',east='восток',['north-west']='северо-запад',['north-east']='северо-восток',['south-west']='юго-запад',['south-east']='юго-восток'}
+local function piece(t)
+    local k=key(t)
+    if entries[k] or tabs[k] then return entries[k] or tabs[k] end
+    local tab,n,suffix=k:match('^(%a+)%((%d+)%)%s*(!?)$')
+    if tab and tabs[tab] then return tabs[tab]..' ('..n..')'..suffix end
+    local dist,dir=k:match('^([%d,]+)studs([%a%-]+)$')
+    if dist and dirs[dir] then return dist:gsub(',',' ')..' студ. · '..dirs[dir] end
+    local level,tail=k:match('^recommended:curse(%d+)%+%.(.*)$')
+    if level and (tail=='' or entries[tail]) then return 'Рекомендуется уровень проклятия '..level..'+.'..(entries[tail] and ' '..entries[tail] or '') end
+    local hp=k:match("^it'sat(%d+)%%%.?$")
+    if hp then return 'Осталось '..hp..'%.' end
+    local grade=k:match('^thepartyleaderpickshowhard%.foryou:grade(%d+)%.?$')
+    if grade then return 'Сложность выбирает лидер. Твой ранг — '..grade..'.' end
+    if k=='tracking' then return 'Отслеживается' end
+    local tracked=t:match('^Tracking:%s*(.+)$')
+    if tracked then return 'Отслеживается: '..(entries[key(tracked)] or tracked) end
+    local watcher=t:match('^(.+) will be watching$')
+    if watcher then return watcher..' будет следить за тобой' end
+    local enemy=t:match("^(.+) hasn't forgotten you$")
+    if enemy then return enemy..' помнит о тебе' end
+    local who=t:match('^([%a %-]+) could use a hand$')
+    if who then return 'Нужна помощь — '..who end
+    local title,body=t:match('^([^:]+):%s*(.+)$')
+    if title and entries[key(title)] and entries[key(body)] then return entries[key(title)]..'. '..entries[key(body)] end
+end
+function Journal.lookup(t)
+    local value=piece(t)
+    if value then return value end
+    if not t:find('%s+%-%s+') then return end
+    local out={}; local changed=false
+    for part in (t..' - '):gmatch('(.-)%s+%-%s+') do
+        local ru=piece(part)
+        changed=changed or ru~=nil
+        table.insert(out,ru or part)
+    end
+    if changed then return table.concat(out,' · ') end
+end
+return Journal
+
+end
 modules['Translate'] = function()
+local Journal=import('Journal')
 local Translate={}
 local Target=import('Target')
 local dictionary={play='Играть',settings='Настройки',close='Закрыть',open='Открыть',shop='Магазин',inventory='Инвентарь',back='Назад',cancel='Отмена',confirm='Подтвердить',claim='Забрать',rewards='Награды',equip='Надеть',unequip='Снять',buy='Купить',sell='Продать',quests='Задания',resume='Продолжить',leave='Выйти',skip='Пропустить',loading='Загрузка',yes='Да',no='Нет',retry='Повторить',talk='Говорить',interact='Взаимодействовать'}
@@ -966,7 +1117,7 @@ local extra={
 }
 function Translate.lookup(source)
     local key=source:lower():gsub('%s+','')
-    local value=dictionary[key] or extra[key]
+    local value=dictionary[key] or extra[key] or Journal.lookup(source)
     if value then return value end
     local count=key:match('^([%d,]+)studs$')
     if count then return count..' студ.' end
@@ -983,7 +1134,7 @@ function Translate.new(state,ctx)
     local function apply(o)
         if not self.alive or not state:get('translate') or not o.Parent or own(o) then return end
         local prompt=o:IsA('ProximityPrompt')
-        local prop=prompt and 'ActionText' or 'Text'
+        local prop=prompt and 'ActionText' or (o:IsA('TextBox') and 'PlaceholderText' or 'Text')
         local source=o[prop]
         if self.applied[o]==source then return end
         if prompt then Target.actionOriginal[o]=source end
@@ -994,13 +1145,13 @@ function Translate.new(state,ctx)
             if not body:find('%a%a') and not body:find('%a%s+%a') then return part end
             local value=Translate.lookup(body) or self.cache[body]
             if value then return left..value..right end
-            if state:get('online') and not self.pending[body] and #self.queue<400 then
+            if not o:IsA('TextBox') and state:get('online') and not self.pending[body] and #self.queue<400 then
                 self.pending[body]=true; table.insert(self.queue,body)
             end
             return part
         end
         local translated
-        if not prompt and o.RichText and source:find('<',1,true) then
+        if not prompt and not o:IsA('TextBox') and o.RichText and source:find('<',1,true) then
             local parts={}; local pos=1
             for first,tag,last in source:gmatch('()(<[^>]+>)()') do
                 table.insert(parts,segment(source:sub(pos,first-1))); table.insert(parts,tag); pos=last
@@ -1011,14 +1162,14 @@ function Translate.new(state,ctx)
     end
     local watched=setmetatable({},{__mode='k'})
     local function watch(o)
-        if not self.alive or not o.Parent or watched[o] or own(o) or not (o:IsA('TextLabel') or o:IsA('TextButton') or o:IsA('ProximityPrompt')) then return end
+        if not self.alive or not o.Parent or watched[o] or own(o) or not (o:IsA('TextLabel') or o:IsA('TextButton') or o:IsA('ProximityPrompt') or (o:IsA('TextBox') and o:FindFirstAncestor('Journal'))) then return end
         watched[o]=true
-        ctx:connect(o:GetPropertyChangedSignal(o:IsA('ProximityPrompt') and 'ActionText' or 'Text'),function() apply(o) end)
+        ctx:connect(o:GetPropertyChangedSignal(o:IsA('ProximityPrompt') and 'ActionText' or (o:IsA('TextBox') and 'PlaceholderText' or 'Text')),function() apply(o) end)
         apply(o)
     end
     function self:restore()
         for o,text in pairs(self.original) do
-            local prop=o:IsA('ProximityPrompt') and 'ActionText' or 'Text'
+            local prop=o:IsA('ProximityPrompt') and 'ActionText' or (o:IsA('TextBox') and 'PlaceholderText' or 'Text')
             if o.Parent and self.applied[o] and o[prop]==self.applied[o] then o[prop]=text end
             Target.actionOriginal[o]=nil
         end
@@ -1048,7 +1199,7 @@ function Translate.new(state,ctx)
                 if ok then self.cache[text]=result; self.lastError=nil
                 else self.errors+=1; self.lastError=tostring(result); task.wait(self.lastError:find('429',1,true) and 60 or 5) end
                 if self.alive and state:get('translate') and state:get('online') then for o,source in pairs(self.original) do if source:find(text,1,true) and o.Parent then
-                    local prop=o:IsA('ProximityPrompt') and 'ActionText' or 'Text'
+                    local prop=o:IsA('ProximityPrompt') and 'ActionText' or (o:IsA('TextBox') and 'PlaceholderText' or 'Text')
                     if self.applied[o] and o[prop]==self.applied[o] then o[prop]=source end
                     apply(o)
                 end end end
@@ -1094,7 +1245,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.3.0'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.3.1'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
@@ -1162,7 +1313,7 @@ task.spawn(function()
         task.wait(1)
     end
 end)
-local privacy=ui:label(translation,'Онлайн: английские строки GUI отправляются Google. Может включать чат. TextBox не читается. Без онлайн работает встроенный словарь.',13)
+local privacy=ui:label(translation,'Онлайн: английские строки GUI отправляются Google. Может включать чат. Ввод не читается. Без онлайн работает встроенный словарь.',13)
 privacy.TextWrapped=true; privacy.Size=UDim2.new(1,0,0,68)
 local translationHelp=ui:label(translation,'Исходный текст восстанавливается при выключении. Разметка сохраняется. Словарь работает и для подсказок действий.',12)
 translationHelp.TextWrapped=true; translationHelp.Size=UDim2.new(1,0,0,48)
