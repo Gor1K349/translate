@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.1.0 / generated from src/*.luau
+-- Calamity Obsidian 1.2.0 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -12,6 +12,7 @@ State.defaults = {
     hotkey='RightShift', tab='ESP', width=800, height=560, x=100, y=80,
     profile='default', bindings={}, bindingCategory='items', bindingPath='', bindingName='', objectSearch='',
     targetSearch='', onlySelected=false, selectedTargets={},
+    health=false,
 }
 function State.new()
     local env=(getgenv and getgenv()) or _G
@@ -71,6 +72,7 @@ function UI.new(parent,state,context)
     function self:make(class,props,p)
         local o=Instance.new(class)
         for k,v in pairs(props) do o[k]=v end
+        o:SetAttribute('ObsidianOwned',true)
         o.Parent=p or parent; return o
     end
     function self:stroke(o,color) return self:make('UIStroke',{Color=color or c.border,Thickness=1},o) end
@@ -81,14 +83,15 @@ function UI.new(parent,state,context)
         context:connect(o.MouseEnter,function() context.tooltip.Text=t; context.tooltip.Visible=true end)
         context:connect(o.MouseLeave,function() context.tooltip.Visible=false end)
     end
-    function self:button(p,t,fn)
+    function self:button(p,t,fn,connectionScope)
+        local events=connectionScope or context
         local b=self:make('TextButton',{Text=t,Font=Enum.Font.SourceSans,TextSize=14,TextColor3=c.text,BackgroundColor3=c.surface,AutoButtonColor=false,Size=UDim2.new(1,0,0,30),BorderSizePixel=0,AutoLocalize=false},p)
         self:stroke(b)
-        context:connect(b.MouseEnter,function() if b.Active then b.BackgroundColor3=c.elevated end end)
-        context:connect(b.MouseLeave,function() b.BackgroundColor3=c.surface end)
-        context:connect(b.SelectionGained,function() b.BackgroundColor3=c.elevated end)
-        context:connect(b.SelectionLost,function() b.BackgroundColor3=c.surface end)
-        context:connect(b.Activated,function() if b.Active then fn() end end)
+        events:connect(b.MouseEnter,function() if b.Active then b.BackgroundColor3=c.elevated end end)
+        events:connect(b.MouseLeave,function() b.BackgroundColor3=c.surface end)
+        events:connect(b.SelectionGained,function() b.BackgroundColor3=c.elevated end)
+        events:connect(b.SelectionLost,function() b.BackgroundColor3=c.surface end)
+        events:connect(b.Activated,function() if b.Active then fn() end end)
         return b
     end
     function self:section(p,title)
@@ -237,6 +240,11 @@ function Window.new(state)
     local input=game:GetService('UserInputService')
     local ctx={connections={},alive=true,slider=nil,popup=nil}
     function ctx:connect(signal,fn) local c=signal:Connect(fn); table.insert(self.connections,c); return c end
+    function ctx:pruneConnections()
+        local count=#self.connections; local live=0
+        for i=1,count do local c=self.connections[i]; if c.Connected then live+=1; self.connections[live]=c end end
+        for i=count,live+1,-1 do self.connections[i]=nil end
+    end
     function ctx.viewport() local c=workspace.CurrentCamera; local v=c and c.ViewportSize or Vector2.new(1280,720); return Vector2.new(math.max(1,v.X),math.max(1,v.Y)) end
     local gui=Instance.new('ScreenGui'); gui.Name='CalamityObsidian'; gui.ResetOnSpawn=false; gui.DisplayOrder=3000; gui.IgnoreGuiInset=true; gui.AutoLocalize=false
     ctx.gui=gui; local ui=UI.new(gui,state,ctx); ctx.ui=ui
@@ -245,7 +253,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.1',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.2',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -332,8 +340,10 @@ function Window.new(state)
     ctx:connect(input.InputEnded,ctx.onKeyEnded)
     ctx:connect(input.WindowFocusReleased,function() held={}; gesture=nil; ctx.slider=nil end)
     local lastView=Vector2.zero
-    ctx:connect(game:GetService('RunService').Heartbeat,function()
+    local pruneElapsed=0
+    ctx:connect(game:GetService('RunService').Heartbeat,function(dt)
         local v=ctx.viewport(); if v~=lastView then lastView=v; ctx:layout() end
+        pruneElapsed+=dt; if pruneElapsed>=5 then pruneElapsed=0; ctx:pruneConnections() end
     end)
     state:subscribe(function(k) if k=='tab' then ctx:select() end end)
     function ctx:destroy()
@@ -463,76 +473,166 @@ end
 modules['TargetPicker'] = function()
 local Selection=import('Selection')
 local TargetPicker={}
+local names={players='Игрок',npc='NPC',hostile='Агро NPC',quest='Квест',items='Предмет',curses='Проклятие',zones='Место'}
 function TargetPicker.new(parent,state,ctx,registry,selection)
     local ui=ctx.ui
     local section=ui:section(parent,'ВЫБОР КОНКРЕТНЫХ ЦЕЛЕЙ')
     ui:input(section,'Ник / имя цели','targetSearch',nil,true)
     ui:toggle(section,'Только выбранные','onlySelected',true)
-    local help=ui:label(section,'Введи имя и нажми строку. Категории и дальность продолжают действовать.',12)
-    help.TextWrapped=true; help.Size=UDim2.new(1,0,0,32)
-    local list=ui:make('ScrollingFrame',{Name='TargetPickerList',Size=UDim2.new(1,0,0,180),BackgroundColor3=ui.colors.secondary,BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=3},section)
-    ui:make('UIListLayout',{Padding=UDim.new(0,3)},list)
+    local picker={menu=nil,widgets={},opens=0}
+    local owners={}
     local hint=ui:label(section,'',12)
-    local widgets,last={},nil
-    local function updateChecks()
-        for _,row in ipairs(widgets) do
-            local chosen=state:get('selectedTargets')[row.key]==true
-            row.button.Text=(chosen and '[x] ' or '[ ] ')..row.label
-            row.button.BackgroundColor3=chosen and ui.colors.accent or ui.colors.surface
+    local trigger
+    local function summary()
+        local selected=0
+        for _,v in pairs(state:get('selectedTargets')) do if v then selected+=1 end end
+        if trigger then trigger.Text='Выбрать цели  ['..selected..']  v' end
+        hint.Text=selected>0 and ('Выбрано: '..selected..' · категории и дальность действуют') or 'Открой список и отметь цели. Ввод имени необязателен.'
+    end
+    local function inside(o,p)
+        if not o or not o.Parent or not o.Visible then return false end
+        local pos,size=o.AbsolutePosition,o.AbsoluteSize
+        return p.X>=pos.X and p.Y>=pos.Y and p.X<pos.X+size.X and p.Y<pos.Y+size.Y
+    end
+    local function detach(menu)
+        local release=owners[menu]
+        if release then owners[menu]=nil; release() end
+        if ctx.popup==menu then ctx.popup=nil end
+        if picker.menu==menu then
+            picker.menu=nil; picker.widgets={}; picker.list=nil; picker.header=nil; picker.empty=nil; ctx.tooltip.Visible=false
         end
     end
-    local function refresh()
-        if not ctx.alive then return end
-        local query=Selection.fold(state:get('targetSearch')); local rows={}; local available={}
+    function picker.close()
+        local menu=picker.menu
+        if menu then detach(menu); menu:Destroy(); ctx:pruneConnections() end
+    end
+    local function updateChecks()
+        for _,row in pairs(picker.widgets) do
+            local selected=state:get('selectedTargets')[row.key]==true
+            row.check.BackgroundColor3=selected and ui.colors.accent or ui.colors.bg
+            row.mark.Text=selected and '✓' or ''
+        end
+        summary()
+    end
+    local function populate()
+        if not picker.menu then summary(); return end
+        local query=Selection.fold(state:get('targetSearch'))
+        local rows,available={},{}
         local function matches(name,objectName)
             return query=='' or Selection.fold(name):find(query,1,true) or Selection.fold(objectName):find(query,1,true)
         end
         for object,target in pairs(registry.targets) do
             available[target.selectionKey]=true
-            local label=target.name..'  / '..target.category
             if matches(target.name,object.Name) then
-                table.insert(rows,{key=target.selectionKey,label=label,path=object:GetFullName()})
+                rows[#rows+1]={key=target.selectionKey,label=target.name..' / '..(names[target.category] or target.category),path=object:GetFullName(),group=target.category=='players' and 1 or 2}
             end
         end
         local players=game:GetService('Players')
         for _,player in ipairs(players:GetPlayers()) do
-            if player~=players.LocalPlayer then
-                local key=selection:key(nil,player)
-                if not available[key] then
-                    local name=player.DisplayName..' (@'..player.Name..')'
-                    if matches(name,player.Name) then
-                        table.insert(rows,{key=key,label=name..' / players / не загружен',path='Players.'..player.Name..' — координаты пока недоступны клиенту'})
-                    end
+            local key=selection:key(nil,player)
+            if not available[key] then
+                local name=player.DisplayName..' (@'..player.Name..')'
+                if matches(name,player.Name) then
+                    local own=player==players.LocalPlayer
+                    rows[#rows+1]={key=key,label=name..(own and ' / вы' or ' / не загружен'),path=own and 'Локальный персонаж исключён из ESP.' or ('Players.'..player.Name..' — координаты пока недоступны клиенту'),group=1,disabled=own}
                 end
             end
         end
-        table.sort(rows,function(a,b) if a.label==b.label then return a.key<b.key end; return a.label<b.label end)
-        local signature={query}
-        for _,row in ipairs(rows) do table.insert(signature,row.key..'\0'..row.label) end
-        local fingerprint=table.concat(signature,'\n')
-        local selected,missing=0,0
-        for k,v in pairs(state:get('selectedTargets')) do if v then selected+=1; if not available[k] then missing+=1 end end end
-        hint.Text=string.format('Найдено: %d · выбрано: %d · недоступно: %d',#rows,selected,missing)
-        if fingerprint~=last then
-            last=fingerprint
-            for _,row in ipairs(widgets) do row.button:Destroy() end; table.clear(widgets)
-            for _,child in ipairs(list:GetChildren()) do if child:IsA('TextLabel') then child:Destroy() end end
-            for _,row in ipairs(rows) do
-                local b=ui:button(list,'',function() selection:toggle(row.key) end)
-                b.TextXAlignment=Enum.TextXAlignment.Left; b.TextTruncate=Enum.TextTruncate.AtEnd
-                row.button=b; table.insert(widgets,row); ui:tip(b,row.label..'\n'..row.path)
-                ctx:connect(b.MouseLeave,updateChecks)
+        table.sort(rows,function(a,b)
+            if a.group~=b.group then return a.group<b.group end
+            if a.label==b.label then return a.key<b.key end
+            return a.label<b.label
+        end)
+        local keep={}
+        for order,row in ipairs(rows) do
+            keep[row.key]=true
+            local widget=picker.widgets[row.key]
+            if not widget then
+                local key=row.key
+                local rowConnections={}; local menuScope=picker.scope; local rowScope={}
+                function rowScope:connect(signal,fn) local c=menuScope:connect(signal,fn); rowConnections[#rowConnections+1]=c; return c end
+                local b=ui:button(picker.list,'',function() selection:toggle(key) end,rowScope)
+                b.ZIndex=53; b.TextXAlignment=Enum.TextXAlignment.Left; b.TextTruncate=Enum.TextTruncate.AtEnd
+                local check=ui:make('Frame',{Position=UDim2.fromOffset(7,8),Size=UDim2.fromOffset(14,14),BackgroundColor3=ui.colors.bg,BorderSizePixel=0,ZIndex=54},b)
+                ui:stroke(check)
+                local mark=ui:make('TextLabel',{BackgroundTransparency=1,Size=UDim2.fromScale(1,1),Text='',TextSize=14,Font=Enum.Font.SourceSansBold,TextColor3=ui.colors.text,ZIndex=55},check)
+                widget={button=b,check=check,mark=mark,key=key}; picker.widgets[key]=widget
+                function widget.release() for _,c in ipairs(rowConnections) do c:Disconnect() end; table.clear(rowConnections) end
+                rowScope:connect(b.MouseEnter,function() ctx.tooltip.Text=widget.tip or ''; ctx.tooltip.Visible=true end)
+                rowScope:connect(b.MouseLeave,function() ctx.tooltip.Visible=false end)
             end
-            if #rows==0 then ui:label(list,'Нет совпадений среди обнаруженных целей.') end
+            widget.tip=row.path
+            widget.button.Text='       '..row.label; widget.button.LayoutOrder=order
+            widget.button.Active=not row.disabled; widget.button.Selectable=not row.disabled
+            widget.button.TextColor3=row.disabled and ui.colors.muted or ui.colors.text
         end
+        for key,widget in pairs(picker.widgets) do
+            if not keep[key] then widget.release(); widget.button:Destroy(); picker.widgets[key]=nil end
+        end
+        picker.empty.Visible=#rows==0
+        picker.header.Text='  Игроки сервера / NPC / объекты · '..#rows
+        picker.scope:prune(); ctx:pruneConnections()
         updateChecks()
     end
+    function picker.open()
+        if picker.menu then populate(); return end
+        if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end
+        local view=ctx.viewport()
+        local width=math.max(1,math.min(460,view.X-16)); local height=math.max(1,math.min(340,view.Y-16))
+        local pos=trigger.AbsolutePosition
+        local x=math.clamp(pos.X,0,math.max(0,view.X-width))
+        local y=pos.Y+trigger.AbsoluteSize.Y+4
+        if y+height>view.Y then y=pos.Y-height-4 end
+        y=math.clamp(y,0,math.max(0,view.Y-height))
+        local menu=ui:make('Frame',{Name='TargetPickerPopup',Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(width,height),BackgroundColor3=ui.colors.secondary,BorderSizePixel=0,ClipsDescendants=true,ZIndex=50},ctx.gui)
+        ui:stroke(menu); picker.menu=menu; ctx.popup=menu; picker.opens+=1
+        local owned={}; local scope={}
+        function scope:connect(signal,fn) local c=ctx:connect(signal,fn); owned[#owned+1]=c; return c end
+        function scope:prune()
+            local count=#owned; local live=0
+            for i=1,count do if owned[i].Connected then live+=1; owned[live]=owned[i] end end
+            for i=count,live+1,-1 do owned[i]=nil end
+        end
+        picker.scope=scope
+        owners[menu]=function()
+            picker.lastReleaseCount=#owned
+            for _,c in ipairs(owned) do c:Disconnect() end
+            local live=0; for _,c in ipairs(owned) do if c.Connected then live+=1 end end
+            picker.lastReleaseConnected=live; table.clear(owned)
+        end
+        picker.header=ui:label(menu,'  Игроки сервера / NPC / объекты',13); picker.header.Size=UDim2.new(1,0,0,26); picker.header.ZIndex=51
+        picker.list=ui:make('ScrollingFrame',{Name='TargetPickerList',Position=UDim2.fromOffset(4,28),Size=UDim2.new(1,-8,1,-32),BackgroundTransparency=1,BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=3,ZIndex=52},menu)
+        ui:make('UIListLayout',{Padding=UDim.new(0,3),SortOrder=Enum.SortOrder.LayoutOrder},picker.list)
+        picker.empty=ui:label(picker.list,'Нет совпадений. Очисти поле поиска.'); picker.empty.ZIndex=53
+        scope:connect(menu.Destroying,function()
+            detach(menu)
+            task.defer(function() if ctx.alive then ctx:pruneConnections() end end)
+        end)
+        populate()
+    end
+    trigger=ui:button(section,'Выбрать цели',function() if picker.menu then picker.close() else picker.open() end end)
+    trigger.Name='TargetPickerTrigger'
     ui:button(section,'Снять выбор и показать все цели',function() selection:clear() end)
-    state:subscribe(function(k) if k=='targetSearch' or k=='selectedTargets' or k=='onlySelected' then refresh() end end)
+    function picker.refresh() populate() end
+    state:subscribe(function(key)
+        if key=='targetSearch' then populate()
+        elseif key=='selectedTargets' or key=='onlySelected' then updateChecks() end
+    end)
     local elapsed=0
-    ctx:connect(game:GetService('RunService').Heartbeat,function(dt) elapsed+=dt; if elapsed>=1 then elapsed=0; refresh() end end)
-    refresh()
-    return {refresh=refresh}
+    ctx:connect(game:GetService('RunService').Heartbeat,function(dt)
+        if not picker.menu then return end
+        elapsed+=dt; if elapsed>=1 then elapsed=0; populate() end
+    end)
+    ctx:connect(game:GetService('UserInputService').InputBegan,function(input)
+        if not picker.menu then return end
+        if input.UserInputType==Enum.UserInputType.Keyboard and input.KeyCode==Enum.KeyCode.Escape then picker.close()
+        elseif input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+            local p=Vector2.new(input.Position.X,input.Position.Y)
+            if not inside(picker.menu,p) and not inside(trigger,p) then picker.close() end
+        end
+    end)
+    summary()
+    return picker
 end
 return TargetPicker
 
@@ -610,7 +710,8 @@ function Registry.new(state,ctx,selection)
                 if targets[o] then targets[o].selectionKey=selection:key(o) end
             end
         end
-        self.targets=targets; self.count=0; for _ in pairs(targets) do self.count+=1 end
+        self.targets=targets; self.count=0
+        for object,target in pairs(targets) do target.humanoid=object:FindFirstChildWhichIsA('Humanoid'); self.count+=1 end
     end
     function self:bind(o,category,name)
         assert(table.find(Registry.categories,category),'Invalid category')
@@ -641,72 +742,139 @@ return Registry
 end
 modules['ESP'] = function()
 local ESP={}
+local corners={}
+for x=-1,1,2 do for y=-1,1,2 do for z=-1,1,2 do corners[#corners+1]=Vector3.new(x,y,z) end end end
+function ESP.healthText(current,maximum)
+    if type(current)~='number' or type(maximum)~='number' or current~=current or maximum~=maximum or math.abs(current)==math.huge or math.abs(maximum)==math.huge then return nil end
+    return string.format('HP %.0f / %.0f',current,maximum)
+end
 function ESP.new(state,ctx,registry,selection)
-    local self={entries={},visible=0,elapsed=0,errors=0}
+    local self={entries={},visible=0,elapsed=0,errors=0,performance={frames=0,seconds=0,maxSeconds=0}}
+    local players=game:GetService('Players')
     local root=Instance.new('ScreenGui'); root.Name='ObsidianESP'; root.IgnoreGuiInset=true; root.ResetOnSpawn=false; root.DisplayOrder=2900; root.Parent=ctx.gui.Parent
     local highlights=Instance.new('Folder'); highlights.Name='ObsidianLocalHighlights'; highlights.Parent=workspace
-    local function color(key,fallback) local ok,c=pcall(Color3.fromHex,state:get(key)); return ok and c or fallback end
-    local function remove(o) local e=self.entries[o]; if e then e.frame:Destroy(); e.highlight:Destroy(); self.entries[o]=nil end end
-    local function entry(o)
-        if self.entries[o] then return self.entries[o] end
-        local frame=Instance.new('Frame'); frame.BackgroundTransparency=1; frame.BorderSizePixel=0; frame.Parent=root
-        local label=Instance.new('TextLabel'); label.BackgroundTransparency=1; label.Size=UDim2.new(1,160,0,40); label.Position=UDim2.new(0,-80,1,2); label.TextSize=14; label.TextStrokeTransparency=0; label.TextStrokeColor3=Color3.new(); label.AutoLocalize=false; label.Parent=frame
-        local lines={}
-        for i=1,8 do local l=Instance.new('Frame'); l.BorderSizePixel=0; l.Parent=frame; lines[i]=l end
-        local h=Instance.new('Highlight'); h.Adornee=o:IsA('Tool') and o:FindFirstChildWhichIsA('BasePart',true) or o; h.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop; h.Enabled=false; h.Parent=highlights
-        local e={frame=frame,label=label,lines=lines,highlight=h}; self.entries[o]=e; return e
+    local style,revision={},0
+    local styleKeys={color=true,textColor=true,syncColor=true,thickness=true,style=true,fill=true,font=true,fontSize=true,names=true,distances=true,health=true}
+    local function refreshStyle()
+        local v=state.values
+        local ok,tint=pcall(Color3.fromHex,v.color); style.color=ok and tint or Color3.fromHex('B65353')
+        local textOK,textColor=pcall(Color3.fromHex,v.textColor); style.textColor=v.syncColor and style.color or (textOK and textColor or Color3.new(1,1,1))
+        style.thickness=math.clamp(v.thickness,1,6); style.mode=v.style
+        style.fill=math.clamp(v.fill,0,1); style.font=Enum.Font[v.font] or Enum.Font.Code; style.fontSize=math.clamp(v.fontSize,10,30)
+        style.names=v.names; style.distances=v.distances; style.health=v.health
+        revision+=1
     end
-    local function hide(e) e.frame.Visible=false; e.highlight.Enabled=false end
-    local function draw(o,target,camera)
-        if not state:get('enabled') or not state:get(target.category) then if self.entries[o] then remove(o) end; return end
-        if not selection:allows(target) then if self.entries[o] then hide(self.entries[o]) end; return end
+    refreshStyle()
+    state:subscribe(function(key) if styleKeys[key] then refreshStyle() end end)
+    local function remove(o)
+        local e=self.entries[o]
+        if e then e.frame:Destroy(); if e.highlight then e.highlight:Destroy() end; self.entries[o]=nil end
+    end
+    local function entry(o)
+        local e=self.entries[o]; if e then return e end
+        local frame=Instance.new('Frame'); frame.BackgroundTransparency=1; frame.BorderSizePixel=0; frame.Visible=false; frame.Parent=root
+        local label=Instance.new('TextLabel'); label:SetAttribute('ObsidianOwned',true); label.BackgroundTransparency=1; label.Size=UDim2.new(1,160,0,40); label.Position=UDim2.new(0,-80,1,2); label.TextStrokeTransparency=0; label.TextStrokeColor3=Color3.new(); label.AutoLocalize=false; label.Parent=frame
+        local lines,geometry={},{}
+        for i=1,8 do local l=Instance.new('Frame'); l.BorderSizePixel=0; l.Parent=frame; lines[i]=l; geometry[i]={} end
+        e={frame=frame,label=label,lines=lines,geometry=geometry,revision=-1,shown=false,height=40}
+        self.entries[o]=e; return e
+    end
+    local function hide(e)
+        if e.shown then
+            e.frame.Visible=false; if e.highlight then e.highlight.Enabled=false end
+            e.shown=false
+        end
+    end
+    local function applyStyle(o,e)
+        if e.revision==revision then return end
+        for _,line in ipairs(e.lines) do line.Visible=style.mode~='Highlight'; line.BackgroundColor3=style.color end
+        if style.mode=='Highlight' and not e.highlight then
+            local h=Instance.new('Highlight'); h.Enabled=false; h.Adornee=o:IsA('Tool') and o:FindFirstChildWhichIsA('BasePart',true) or o
+            h.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop; h.Parent=highlights; e.highlight=h
+        end
+        if e.highlight then
+            e.highlight.FillColor=style.color; e.highlight.OutlineColor=style.color; e.highlight.FillTransparency=style.fill
+            e.highlight.Enabled=e.shown and style.mode=='Highlight'
+        end
+        e.label.Font=style.font; e.label.TextSize=style.fontSize; e.label.TextColor3=style.textColor
+        e.revision=revision; e.forceText=true; e.lastW=nil
+    end
+    local function rect(e,index,x,y,w,h)
+        local previous=e.geometry[index]; local line=e.lines[index]
+        if previous.x~=x or previous.y~=y then line.Position=UDim2.fromOffset(x,y); previous.x=x; previous.y=y end
+        if previous.w~=w or previous.h~=h then line.Size=UDim2.fromOffset(w,h); previous.w=w; previous.h=h end
+    end
+    local frameNumber=0
+    local function draw(o,target,camera,origin,viewport,maxDistance,values)
+        if not values.enabled or not values[target.category] then if self.entries[o] then remove(o) end; return end
+        if not selection:allows(target) then return end
         local cf,size=registry:bounds(o); if not cf then return end
-        local char=game:GetService('Players').LocalPlayer.Character
-        local origin=char and char:FindFirstChild('HumanoidRootPart')
-        local distance=(cf.Position-(origin and origin.Position or camera.CFrame.Position)).Magnitude
-        if distance>math.max(0,state:get('distance')) then return end
+        local distance=(cf.Position-origin).Magnitude
+        if distance>maxDistance then return end
         local minX,minY,maxX,maxY=math.huge,math.huge,-math.huge,-math.huge
-        for x=-1,1,2 do for y=-1,1,2 do for z=-1,1,2 do
-            local p=camera:WorldToViewportPoint(cf:PointToWorldSpace(size*Vector3.new(x,y,z)/2))
+        for _,sign in ipairs(corners) do
+            local p=camera:WorldToViewportPoint(cf:PointToWorldSpace(size*sign/2))
             if p.Z<=0.05 then return end
             minX=math.min(minX,p.X); minY=math.min(minY,p.Y); maxX=math.max(maxX,p.X); maxY=math.max(maxY,p.Y)
-        end end end
-        local viewport=camera.ViewportSize
+        end
         if maxX<0 or maxY<0 or minX>viewport.X or minY>viewport.Y then return end
         local w,h=maxX-minX,maxY-minY
-        -- A subpixel box must not silently disable distant names/distance labels.
         if w<1 then minX=(minX+maxX)/2-0.5; w=1 end
         if h<1 then minY=(minY+maxY)/2-0.5; h=1 end
-        local e=entry(o); hide(e)
-        e.frame.Position=UDim2.fromOffset(minX,minY); e.frame.Size=UDim2.fromOffset(w,h); e.frame.Visible=true
-        local tint=color('color',Color3.fromHex('B65353')); local thickness=math.clamp(state:get('thickness'),1,6)
-        local mode=state:get('style'); local lengthX=mode=='Box' and w or w*0.24; local lengthY=mode=='Box' and h or h*0.24
-        local segments={
-            {0,0,lengthX,thickness},{w-lengthX,0,lengthX,thickness},
-            {0,h-thickness,lengthX,thickness},{w-lengthX,h-thickness,lengthX,thickness},
-            {0,0,thickness,lengthY},{0,h-lengthY,thickness,lengthY},
-            {w-thickness,0,thickness,lengthY},{w-thickness,h-lengthY,thickness,lengthY},
-        }
-        for i,s in ipairs(segments) do local l=e.lines[i]; l.Visible=mode~='Highlight'; l.BackgroundColor3=tint; l.Position=UDim2.fromOffset(s[1],s[2]); l.Size=UDim2.fromOffset(s[3],s[4]) end
-        e.highlight.Enabled=mode=='Highlight'; e.highlight.FillColor=tint; e.highlight.OutlineColor=tint; e.highlight.FillTransparency=math.clamp(state:get('fill'),0,1)
-        e.label.Font=Enum.Font[state:get('font')] or Enum.Font.Code; e.label.TextSize=math.clamp(state:get('fontSize'),10,30)
-        e.label.TextColor3=state:get('syncColor') and tint or color('textColor',Color3.new(1,1,1))
-        local lines={}
-        if state:get('names') then table.insert(lines,target.name) end
-        if state:get('distances') then table.insert(lines,string.format('[ %.0f studs ]',distance)) end
-        e.label.Text=table.concat(lines,'\n'); self.visible+=1
+        local e=entry(o); applyStyle(o,e); e.seen=frameNumber
+        if e.x~=minX or e.y~=minY then e.frame.Position=UDim2.fromOffset(minX,minY); e.x=minX; e.y=minY end
+        if e.w~=w or e.h~=h then e.frame.Size=UDim2.fromOffset(w,h); e.w=w; e.h=h end
+        if e.lastW~=w or e.lastH~=h then
+            local t=style.thickness; local lx=style.mode=='Box' and w or w*0.24; local ly=style.mode=='Box' and h or h*0.24
+            rect(e,1,0,0,lx,t); rect(e,2,w-lx,0,lx,t)
+            rect(e,3,0,h-t,lx,t); rect(e,4,w-lx,h-t,lx,t)
+            rect(e,5,0,0,t,ly); rect(e,6,0,h-ly,t,ly)
+            rect(e,7,w-t,0,t,ly); rect(e,8,w-t,h-ly,t,ly)
+            e.lastW=w; e.lastH=h
+        end
+        local name=style.names and target.name or nil
+        local distanceText=style.distances and string.format('[ %.0f studs ]',distance) or nil
+        local healthText
+        local humanoid=target.humanoid
+        if style.health and humanoid and humanoid.Parent then healthText=ESP.healthText(humanoid.Health,humanoid.MaxHealth) end
+        if e.forceText or name~=e.name or distanceText~=e.distance or healthText~=e.health then
+            local lines={}
+            if name then lines[#lines+1]=name end
+            if distanceText then lines[#lines+1]=distanceText end
+            if healthText then lines[#lines+1]=healthText end
+            local text=table.concat(lines,'\n'); if e.text~=text then e.label.Text=text; e.text=text end
+            local height=healthText and math.max(40,#lines*(style.fontSize+3)) or 40
+            if e.height~=height then e.label.Size=UDim2.new(1,160,0,height); e.height=height end
+            e.forceText=false; e.name=name; e.distance=distanceText; e.health=healthText
+        end
+        if not e.shown then
+            e.frame.Visible=true; if e.highlight then e.highlight.Enabled=style.mode=='Highlight' end; e.shown=true
+        end
+        self.visible+=1
     end
     ctx:connect(game:GetService('RunService').RenderStepped,function(dt)
         self.elapsed+=dt; if self.elapsed<1/30 then return end; self.elapsed=0
         local camera=workspace.CurrentCamera; if not camera then return end
-        self.visible=0
-        for o,e in pairs(self.entries) do if not registry.targets[o] or not o.Parent then remove(o) else hide(e) end end
-        for o,target in pairs(registry.targets) do
-            local ok,message=pcall(draw,o,target,camera)
-            if not ok then self.errors+=1; self.lastError=tostring(message); if self.entries[o] then hide(self.entries[o]) end end
+        local started=os.clock()
+        local character=players.LocalPlayer.Character
+        local part=character and character:FindFirstChild('HumanoidRootPart')
+        local origin=part and part.Position or camera.CFrame.Position
+        local viewport=camera.ViewportSize; local values=state.values; local maxDistance=math.max(0,values.distance)
+        frameNumber+=1; self.visible=0
+        for object,target in pairs(registry.targets) do
+            if object.Parent then
+                local ok,message=pcall(draw,object,target,camera,origin,viewport,maxDistance,values)
+                if not ok then self.errors+=1; self.lastError=tostring(message); if self.entries[object] then self.entries[object].seen=nil; hide(self.entries[object]) end end
+            end
         end
+        for object,e in pairs(self.entries) do
+            if not object.Parent or not registry.targets[object] then remove(object)
+            elseif e.seen~=frameNumber then hide(e) end
+        end
+        local elapsed=os.clock()-started
+        self.performance.frames+=1; self.performance.seconds+=elapsed; self.performance.maxSeconds=math.max(self.performance.maxSeconds,elapsed)
     end)
-    function self:stop() for o in pairs(self.entries) do remove(o) end; root:Destroy(); highlights:Destroy() end
+    function self:stop() for object in pairs(self.entries) do remove(object) end; root:Destroy(); highlights:Destroy() end
     return self
 end
 return ESP
@@ -763,7 +931,7 @@ function Translate.new(state,ctx)
     local self={alive=true,cache={},original=setmetatable({},{__mode='k'}),applied=setmetatable({},{__mode='k'}),queue={},pending={},requests=0,errors=0}
     local playerGui=game:GetService('Players').LocalPlayer.PlayerGui
     local http=game:GetService('HttpService')
-    local function own(o) return o:IsDescendantOf(ctx.gui) or o:FindFirstAncestor('ObsidianESP')~=nil end
+    local function own(o) return o:GetAttribute('ObsidianOwned')==true or o:IsDescendantOf(ctx.gui) or o:FindFirstAncestor('ObsidianESP')~=nil end
     local function apply(o)
         if not self.alive or not state:get('translate') or not o.Parent or own(o) then return end
         local source=o.Text
@@ -776,7 +944,7 @@ function Translate.new(state,ctx)
     end
     local watched=setmetatable({},{__mode='k'})
     local function watch(o)
-        if watched[o] or own(o) or not (o:IsA('TextLabel') or o:IsA('TextButton')) then return end
+        if not self.alive or not o.Parent or watched[o] or own(o) or not (o:IsA('TextLabel') or o:IsA('TextButton')) then return end
         watched[o]=true
         ctx:connect(o:GetPropertyChangedSignal('Text'),function() apply(o) end)
         apply(o)
@@ -852,11 +1020,12 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.1.0'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.2.0'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
     if not api.alive then return end
+    if api.targetPicker then api.targetPicker.close() end
     api.alive=false; state:save(); ctx:destroy(); translator:stop(); world:stop(); esp:stop(); registry:stop()
     if env.CalamityObsidian==api then env.CalamityObsidian=nil end
 end
@@ -883,6 +1052,7 @@ api.targetPicker=TargetPicker.new(p,state,ctx,registry,selection)
 local typography=ui:section(p,'ПОДПИСИ')
 ui:toggle(typography,'Имена / ники','names',true)
 ui:toggle(typography,'Расстояние','distances',true)
+ui:toggle(typography,'HP: текущее / максимум','health',true)
 ui:dropdown(typography,'Шрифт','font',{'Code','Gotham','Arial','SourceSansBold'})
 ui:slider(typography,'Размер шрифта','fontSize',10,30,1)
 ui:toggle(typography,'Цвет текста = ESP','syncColor',true)
@@ -929,6 +1099,7 @@ ui:make('UIListLayout',{Padding=UDim.new(0,3)},list)
 local listButtons={}
 local function refreshList()
     for _,b in ipairs(listButtons) do b:Destroy() end; listButtons={}
+    ctx:pruneConnections()
     local rows={}; local c=workspace.CurrentCamera
     if not c then return end
     for o in pairs(registry.candidates) do
@@ -963,11 +1134,6 @@ local diagnostics=ui:section(p,'ДИАГНОСТИКА')
 local info=ui:label(diagnostics,'',12); info.Size=UDim2.new(1,0,0,110); info.TextWrapped=true
 local streamingInfo=ui:label(diagnostics,'',12); streamingInfo.Size=UDim2.new(1,0,0,50); streamingInfo.TextWrapped=true
 ui:button(diagnostics,'Отключить скрипт и восстановить изменения',function() api.stop() end)
-function api.stop()
-    if not api.alive then return end
-    api.alive=false; state:save(); ctx:destroy(); translator:stop(); world:stop(); esp:stop(); registry:stop()
-    if env.CalamityObsidian==api then env.CalamityObsidian=nil end
-end
 ctx.onClose=api.stop
 ctx:select()
 local elapsed=0
