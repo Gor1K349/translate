@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.4.2 / generated from src/*.luau
+-- Calamity Obsidian 1.4.3 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -275,7 +275,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.2',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.3',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -1618,6 +1618,7 @@ end
 modules['AttackTimings'] = function()
 -- Client asset markers from rescan_esp_attacks.json, v1304.
 local data={
+    ['76378206596976']={467}, -- Burst; Choso HealthChanged samples 441/465/532 ms; marker 467 ms
     ['122448811740656']={350}, -- ReplicatedStorage.Animations.Weapons.Fist.Swings.1
     ['134802543745542']={350}, -- ReplicatedStorage.Animations.Weapons.Fist.Swings.3
     ['90904254724634']={350}, -- ReplicatedStorage.Animations.Weapons.Fist.Swings.2
@@ -2199,7 +2200,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.2'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.3'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
