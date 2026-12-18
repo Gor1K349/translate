@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.5.4 / generated from src/*.luau
+-- Calamity Obsidian 1.5.5 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -276,7 +276,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.4',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.5',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -960,13 +960,14 @@ modules['World'] = function()
 local World={}
 function World.new(state,ctx)
     local self={saved={},errors=0}
-    local white=Color3.fromRGB(255,255,255)
+    local lift=nil
     local function restore(o,p,entry)
         pcall(function() if o[p]==entry.last then o[p]=entry.original end end)
     end
     local run=game:GetService('RunService')
     local binding='CalamityObsidianWorld'
     function self:stop()
+        if lift then lift:Destroy(); lift=nil end
         if run.UnbindFromRenderStep then run:UnbindFromRenderStep(binding) end
         for o,props in pairs(self.saved) do for p,v in pairs(props) do restore(o,p,v) end end
         self.saved={}
@@ -984,16 +985,14 @@ function World.new(state,ctx)
         if state:get('fovEnabled') and workspace.CurrentCamera then set(workspace.CurrentCamera,'FieldOfView',math.clamp(state:get('fov'),1,120)) end
         local mode=state:get('fog'); local lighting=game:GetService('Lighting')
         if state:get('fullbright') then
-            set(lighting,'Ambient',white)
-            set(lighting,'OutdoorAmbient',white)
-            set(lighting,'Brightness',0)
-            for _,name in ipairs({'WorldRays','WorldBloom','WorldGrade'}) do
-                local fx=lighting:FindFirstChild(name)
-                if fx and fx:IsA('PostEffect') then set(fx,'Enabled',false) end
+            if not lift or not lift.Parent then
+                lift=Instance.new('ColorCorrectionEffect')
+                lift.Name='ObsidianShadowLift'
+                lift.Brightness=.085
+                lift.Contrast=-.14
+                lift.Parent=lighting
             end
-            set(lighting,'GlobalShadows',false)
-            set(lighting,'ExposureCompensation',0)
-        end
+        elseif lift then lift:Destroy(); lift=nil end
         if mode=='Off' or mode=='Custom' then
             set(lighting,'FogStart',mode=='Off' and 1e7 or math.max(0,state:get('fogStart')))
             set(lighting,'FogEnd',mode=='Off' and 1e7+1 or math.max(state:get('fogStart')+1,state:get('fogEnd')))
@@ -2287,7 +2286,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   if s:get("smartClick") and safe() then last=os.clock() pending=nil end
  end
  ctx:connect(input.InputBegan,function(i,used)
-  if not used and i.KeyCode==Enum.KeyCode.F then self:arm() end
+  if i.KeyCode==Enum.KeyCode.F then self:arm() end
   if i.UserInputType==Enum.UserInputType.MouseButton1 then last=nil pending=nil end
  end)
  ctx:connect(input.WindowFocusReleased,function() releaseMouse() last=nil pending=nil end)
@@ -2304,6 +2303,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
    verifyUntil=nil
    pending=nil
   end
+  if swings[key] then pending=nil end
   if parries[key] then outcome("parry") confirm() elseif blocks[key] then outcome("block") elseif stuns[key] then outcome("stun") end
   if timings[key] and not t.Looped then tracks[t]=timings[key] end
   if skills[key] or timings[key] or extra[key] then observeDamage(t,key) end
@@ -2320,6 +2320,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   label.TextColor3=Color3.fromHex(s:get("damageColor"))
   label.Text=string.format("%s%.1f DMG",self.estimated and "≈ " or "",self.total)
   label.Visible=true
+  label.ZIndex=10
  end
  local function addLoss(amount,exact)
   if not expires or os.clock()>expires then self.total=0 self.estimated=false end
@@ -2343,7 +2344,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   local predicted=matchHit(events,delta,own.CFrame.LookVector,now)
   if delta.Magnitude>200 and not predicted then return end
   if #losses>=128 then table.remove(losses,1) end
-  table.insert(losses,{time=now,amount=amount,predicted=predicted,blocked=char:GetAttribute("DealtDamage")==false})
+  table.insert(losses,{time=now,amount=amount,predicted=predicted})
  end
  local function settle(now)
   for i=#losses,1,-1 do
@@ -2351,7 +2352,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
    if now-item.time>=.09 then
     table.remove(losses,i)
     local signal=math.abs(item.time-lastDamage)<=.08
-    if signal or (item.predicted and not item.blocked) then addLoss(item.amount,false) end
+    if signal or item.predicted then addLoss(item.amount,false) end
    end
   end
  end
@@ -2416,8 +2417,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   if expires then display() end
   local keep={}
   if count and h.RootPart then
-   for _,target in pairs(api.registry.targets) do
-    local enemy=target.humanoid
+   local function watchEnemy(enemy)
     if enemy and enemy~=h then
      keep[enemy]=true
      if not hp[enemy] then
@@ -2429,6 +2429,12 @@ function Combat.new(api,ui,ready,release,isDown,flash)
       end)}
      end
     end
+   end
+   for _,target in pairs(api.registry.targets) do watchEnemy(target.humanoid) end
+   local world=workspace:FindFirstChild("World")
+   local entities=world and world:FindFirstChild("Entities")
+   if entities then
+    for _,actor in ipairs(entities:GetChildren()) do watchEnemy(actor:FindFirstChildOfClass("Humanoid")) end
    end
   end
   for enemy,w in pairs(hp) do if not keep[enemy] then w.conn:Disconnect() hp[enemy]=nil end end
@@ -2939,7 +2945,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.4'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.5'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
