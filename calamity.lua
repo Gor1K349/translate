@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.5.7 / generated from src/*.luau
+-- Calamity Obsidian 1.5.8 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -8,7 +8,7 @@ State.defaults = {
     textColor='#E4E4E4', syncColor=true, font='Code', fontSize=14,
     players=true, npc=false, items=false, quest=false, bosses=false, hostile=false, curses=false, zones=false, shrines=false, bossGates=false,
     fill=0.65, names=true, distances=true, fovEnabled=false, fov=80,
-    fullbright=false,lightLevel=215, fog='Game', fogStart=0, fogEnd=1000, translate=false, online=false,
+    freeCam=false,bind_freeCam='-',flySpeed=50,fullbright=false,lightLevel=215, fog='Game', fogStart=0, fogEnd=1000, translate=false, online=false,
     hotkey='RightShift', tab='ESP', width=800, height=560, x=100, y=80,
     profile='default', bindings={}, bindingCategory='items', bindingPath='', bindingName='', objectSearch='',
     targetSearch='', onlySelected=false, selectedTargets={},
@@ -48,6 +48,7 @@ function State.new()
                 if k=='hitTimes' then assert(id:match('^%d+$') and n>=1 and n<=30000) end
             end
         end
+        if k=='flySpeed' then assert(v>=5 and v<=250) end
         if k=='lightLevel' then assert(v>=100 and v<=255) end
         if k=='damageRange' then assert(v>=25 and v<=1000) end
         if k=='leadMs' then assert(v>=0 and v<=400) end
@@ -83,7 +84,13 @@ function State.new()
     if type(env.CalamityObsidianSession)=='table' then
         for k,v in pairs(env.CalamityObsidianSession) do if State.defaults[k]~=nil then pcall(function() s:set(k,v) end) end end
     end
+    local savedFree=false
+
+    s:subscribe(function(k) if k=='bind_freeCam' then savedFree=true end end)
     s:load()
+    if not savedFree and not (env.CalamityObsidianSession and env.CalamityObsidianSession.bind_freeCam) then
+        for _,key in ipairs({'F6','F7','F8'}) do if pcall(function() s:set('bind_freeCam',key) end) then break end end
+    end
     return s
 end
 return State
@@ -278,7 +285,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.7',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.8',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2528,7 +2535,7 @@ function Tools.report(t,base)
     return table.concat(lines,'\n')
 end
 local Combat=import('Combat')
-local binds={{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
+local binds={{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
 Tools.binds=binds
 function Tools.new(api)
     local ctx,s,registry=api.window,api.state,api.registry
@@ -2886,6 +2893,7 @@ function Tools.new(api)
         if not ready() then return end
         for _,b in ipairs(binds) do
             if s:get('bind_'..b[1])==key then
+                if b[1]=='freeCam' and not s:get('freeCam') then ctx.window.Visible=false end
                 if b[1]=='buildView' then
                     if ctx.window.Visible and s:get('tab')=='Билд' then ctx.window.Visible=false
                     else s:set('tab','Билд');ctx.window.Visible=true end
@@ -2925,6 +2933,85 @@ function Tools.new(api)
 end
 return Tools
 end
+modules['FreeCam'] = function()
+local FreeCam={}
+function FreeCam.new(s,ctx)
+ local input=game:GetService("UserInputService")
+ local run=game:GetService("RunService")
+ local actions=game:GetService("ContextActionService")
+ local player=game.Players.LocalPlayer
+ local name="CalamityFreeCam"
+ local self={}
+ local old,pos,pitch,yaw
+ local function mouse(active)
+  input.MouseBehavior=active and Enum.MouseBehavior.LockCenter or old.mouse
+  input.MouseIconEnabled=not active and old.icon
+ end
+ local function stop()
+  if not old then return end
+  run:UnbindFromRenderStep(name)
+  actions:UnbindAction(name)
+  mouse(false)
+  local cam=old.cam
+  if cam.Parent then
+   cam.CFrame=old.cf
+   cam.Focus=old.focus
+   if old.subject and old.subject.Parent then cam.CameraSubject=old.subject end
+   cam.CameraType=old.kind
+  end
+  old=nil
+ end
+ local function key(k) return input:IsKeyDown(k) and 1 or 0 end
+ local function step(dt)
+  if not old then return end
+  local cam=old.cam
+  if cam~=workspace.CurrentCamera or not cam.Parent then s:set("freeCam",false) return end
+  local active=not ctx.window.Visible and not input:GetFocusedTextBox() and not game:GetService("GuiService").MenuIsOpen
+  mouse(active)
+  cam.CameraType=Enum.CameraType.Scriptable
+  if active then
+   local d=input:GetMouseDelta()
+   pitch=math.clamp(pitch-d.Y*.0025,-1.553,1.553)
+   yaw-=d.X*.0025
+   local k=Enum.KeyCode
+   local axis=Vector3.new(key(k.D)-key(k.A),key(k.Space)-key(k.LeftControl),key(k.S)-key(k.W))
+   local rot=CFrame.fromOrientation(pitch,yaw,0)
+   if axis.Magnitude>0 then
+    pos+=rot:VectorToWorldSpace(axis.Unit)*s:get("flySpeed")*(1+2*key(k.LeftShift))*math.min(dt,.1)
+   end
+  end
+  cam.CFrame=CFrame.new(pos)*CFrame.fromOrientation(pitch,yaw,0)
+  cam.Focus=cam.CFrame*CFrame.new(0,0,-24)
+ end
+ local function update()
+  if not s:get("freeCam") then stop() return end
+  local cam=workspace.CurrentCamera
+  if not cam then s:set("freeCam",false) return end
+  if old then return end
+  old={cam=cam,cf=cam.CFrame,focus=cam.Focus,subject=cam.CameraSubject,kind=cam.CameraType,mouse=input.MouseBehavior,icon=input.MouseIconEnabled}
+  pos=cam.CFrame.Position
+  pitch,yaw=cam.CFrame:ToOrientation()
+  actions:BindActionAtPriority(name,function() return Enum.ContextActionResult.Sink end,false,4000,unpack(Enum.PlayerActions:GetEnumItems()))
+  player:Move(Vector3.zero)
+  cam.CameraType=Enum.CameraType.Scriptable
+  run:BindToRenderStep(name,Enum.RenderPriority.Camera.Value+10,function(dt)
+   local ok,err=pcall(step,dt)
+   if not ok then self.error=tostring(err) s:set("freeCam",false) end
+  end)
+ end
+ s:subscribe(function(k) if k=="freeCam" then
+  local ok,err=pcall(update)
+  if not ok then self.error=tostring(err) stop() if s:get(k) then s:set(k,false) end end
+ end end)
+ local function leave() if old then s:set("freeCam",false) end end
+ ctx:connect(player.CharacterRemoving,leave)
+ ctx:connect(input.WindowFocusReleased,leave)
+ self.stop=stop
+ return self
+end
+return FreeCam
+
+end
 modules['Main'] = function()
 local State=import('State')
 local Window=import('Window')
@@ -2946,20 +3033,22 @@ if env.CalamityObsidian then
 end
 local state=State.new()
 state:set('recordAttacks',false)
+state:set('freeCam',false)
 local ctx=Window.new(state)
 local selection=Selection.new(state)
 local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.7'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.8'}
+api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
     if not api.alive then return end
     if api.targetPicker then api.targetPicker.close() end
     if api.tools then api.tools:stop() end
-    api.alive=false; state:save(); ctx:destroy(); translator:stop(); world:stop(); esp:stop(); registry:stop()
+    api.freeCam.stop(); api.alive=false; state:save(); ctx:destroy(); translator:stop(); world:stop(); esp:stop(); registry:stop()
     if env.CalamityObsidian==api then env.CalamityObsidian=nil end
 end
 local saveRevision=0
@@ -2999,6 +3088,8 @@ local graphics=ui:section(p,'ГРАФИКА')
 ui:toggle(graphics,'Fullbright','fullbright')
 ui:slider(graphics,'Освещение теней','lightLevel',100,255,5)
 local camera=ui:section(p,'КАМЕРА')
+ui:toggle(camera,'FreeCam','freeCam')
+ui:slider(camera,'Скорость полёта', 'flySpeed',5,250,5)
 ui:toggle(camera,'Изменять FOV','fovEnabled')
 ui:slider(camera,'Поле зрения, градусы','fov',30,120,1)
 local fog=ui:section(p,'ТУМАН')
