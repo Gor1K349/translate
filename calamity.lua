@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.6.0 / generated from src/*.luau
+-- Calamity Obsidian 1.6.1 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -10,6 +10,7 @@ State.defaults = {
     fill=0.65, names=true, distances=true, fovEnabled=false, fov=80,
     extendedRender=false,streamCam=false,streamRange=800,streamDirs=4,streamAhead=400,streamMs=1500,streamTimeout=2,bind_extendedRender='-',bind_streamCam='-',
     lockOn=false,lockPlayers=true,lockMobs=true,lockRange=120,lockSmooth=14,bind_lockOn='-',
+    lockSwitch=true,lockSwitchPixels=70,lockSwitchMs=450,
     freeCam=false,bind_freeCam='-',flySpeed=50,fullbright=false,lightLevel=215, fog='Game', fogStart=0, fogEnd=1000, translate=false, online=false,
     hotkey='RightShift', tab='ESP', width=800, height=560, x=100, y=80,
     profile='default', bindings={}, bindingCategory='items', bindingPath='', bindingName='', objectSearch='',
@@ -52,6 +53,8 @@ function State.new()
         end
         if k=='lockRange' then assert(v>=10 and v<=250) end
         if k=='lockSmooth' then assert(v>=2 and v<=25) end
+        if k=='lockSwitchPixels' then assert(v>=20 and v<=200) end
+        if k=='lockSwitchMs' then assert(v>=150 and v<=1200) end
         if k=='streamRange' then assert(v>=200 and v<=2000) end
         if k=='streamDirs' then assert(v>=1 and v<=12 and v%1==0) end
         if k=='streamAhead' then assert(v>=0 and v<=1200) end
@@ -307,7 +310,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.0',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.1',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -3126,6 +3129,42 @@ return Stream
 end
 modules['LockOn'] = function()
 local LockOn={}
+-- One switch per deliberate flick. Movement is accumulated for 220 ms,
+-- then rearmed only after a short quiet period and the configured cooldown.
+function LockOn.gesture(g,now,dx,dy,threshold,cooldown)
+    if g.waiting then
+        if math.abs(dx)<2 and math.abs(dy)<2 then
+            g.quiet=g.quiet or now
+            if now-g.quiet>=.08 and now>=g.untilTime then g.waiting=false end
+        else g.quiet=nil end
+        return
+    end
+    if math.abs(dx)<.5 then
+        if g.started and now-g.started>.22 then g.total,g.started=0,nil end
+        return
+    end
+    if math.abs(dy)>math.abs(dx)*1.2 then g.total,g.started=0,nil;return end
+    if not g.started or now-g.started>.22 or (g.total or 0)*dx<0 then
+        g.total,g.started=0,now
+    end
+    g.total+=dx
+    if math.abs(g.total)>=threshold then
+        local direction=g.total>0 and 1 or -1
+        g.total,g.started,g.quiet=0,nil,nil
+        g.waiting,g.untilTime=true,now+cooldown
+        return direction
+    end
+end
+
+function LockOn.sideScore(x,y,z,distance,direction)
+    if z>=0 then return end
+    local angle=math.atan2(x,-z)*direction
+    if angle<math.rad(2.5) or angle>math.rad(72) then return end
+    local vertical=math.abs(math.atan2(y,math.sqrt(x*x+z*z)))
+    if vertical>math.rad(45) then return end
+    return angle+.55*vertical+.0005*distance
+end
+
 function LockOn.new(api,ui,page)
     local state,ctx,registry=api.state,api.window,api.registry
     local players=game:GetService('Players')
@@ -3137,12 +3176,16 @@ function LockOn.new(api,ui,page)
     local binding='CalamityLockOn'
     local focused=true
     local lostAt=nil
+    local gesture={}
     local section=ui:section(page,'LOCK-ON')
     ui:toggle(section,'Захват цели','lockOn')
     ui:toggle(section,'Игроки','lockPlayers')
     ui:toggle(section,'Мобы и боссы','lockMobs')
     ui:slider(section,'Радиус, studs','lockRange',10,250,5)
     ui:slider(section,'Плавность наведения','lockSmooth',2,25,1)
+    ui:toggle(section,'Смена цели движением мыши','lockSwitch')
+    ui:slider(section,'Порог движения, px','lockSwitchPixels',20,200,5)
+    ui:slider(section,'Пауза смены, мс','lockSwitchMs',150,1200,50)
     local status=ui:label(section,'',13)
     local marker=ui:make('TextLabel',{
         Name='LockOnStatus',BackgroundTransparency=1,
@@ -3158,6 +3201,7 @@ function LockOn.new(api,ui,page)
         self.target=nil
         marker.Visible=false
         lostAt=nil
+        table.clear(gesture)
     end
     local function root()
         local char=me.Character
@@ -3211,6 +3255,33 @@ function LockOn.new(api,ui,page)
         end
         return best
     end
+    function self:switchTarget(direction)
+        if not state:get('lockOn') or (direction~=1 and direction~=-1) then return false end
+        local origin,cam=root(),workspace.CurrentCamera
+        if not origin or not cam or not self.target then return false end
+        local anchor=inspect(self.target,origin)
+        if not anchor or (anchor-cam.CFrame.Position).Magnitude<.1 then return false end
+        local aim=CFrame.lookAt(cam.CFrame.Position,anchor)
+        local best,bestScore=nil,math.huge
+        for o in pairs(registry.targets) do
+            if o~=self.target then
+                local point,_,distance=inspect(o,origin)
+                if point then
+                    local relative=aim:PointToObjectSpace(point)
+                    local score=LockOn.sideScore(relative.X,relative.Y,relative.Z,distance,direction)
+                    local _,onScreen=cam:WorldToViewportPoint(point)
+                    if score and score<bestScore and onScreen and visible(cam,o,point) then
+                        best,bestScore=o,score
+                    end
+                end
+            end
+        end
+        if not best then return false end
+        self.target=best
+        lostAt=nil
+        status.Text='Цель переключена'
+        return true
+    end
     local function release(message)
         clear()
         if state:get('lockOn') then state:set('lockOn',false) end
@@ -3235,8 +3306,16 @@ function LockOn.new(api,ui,page)
         local point,name,distance=inspect(self.target,origin)
         if not point then release('Цель недоступна');return end
         if not focused or ctx.window.Visible or input:GetFocusedTextBox() or guiService.MenuIsOpen then
-            marker.Visible=false; lostAt=nil; return
+            marker.Visible=false; lostAt=nil; table.clear(gesture); return
         end
+        if state:get('lockSwitch') and input.MouseBehavior~=Enum.MouseBehavior.Default then
+            local delta=input:GetMouseDelta()
+            local dir=LockOn.gesture(gesture,os.clock(),delta.X,delta.Y,state:get('lockSwitchPixels'),state:get('lockSwitchMs')/1000)
+            if dir and self:switchTarget(dir) then
+                point,name,distance=inspect(self.target,origin)
+                if not point then release('Цель недоступна');return end
+            end
+        else table.clear(gesture) end
         if not visible(cam,self.target,point) then
             marker.Visible=false
             lostAt=lostAt or os.clock()
@@ -3294,7 +3373,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.0'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.1'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
