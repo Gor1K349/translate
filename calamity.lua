@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.6.1 / generated from src/*.luau
+-- Calamity Obsidian 1.6.2 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -35,7 +35,7 @@ function State.new()
         local default=State.defaults[k]
         assert(typeof(v)==typeof(default),'Invalid setting type: '..k)
         if typeof(v)=='number' then assert(v==v and math.abs(v)<1e8,'Invalid number') end
-        local options={style={'Box','Corners','Highlight'},font={'Code','Gotham','Arial','SourceSansBold'},fog={'Game','Off','Custom'},bindingCategory={'items','quest','npc','hostile','bosses','curses','zones','shrines','bossGates'},tab={'ESP','Тактика','Билд','Бинды','Мир','Перевод','Объекты','Настройки'}}
+        local options={style={'Box','Corners','Highlight'},font={'Code','Gotham','Arial','SourceSansBold'},fog={'Game','Off','Custom'},bindingCategory={'items','quest','npc','hostile','bosses','curses','zones','shrines','bossGates'},tab={'ESP','Тактика','Билд','Бинды','Мир','Lock-on','Перевод','Объекты','Настройки'}}
         if options[k] then assert(table.find(options[k],v),'Invalid option: '..k) end
         if k=='hotkey' or k:sub(1,5)=='bind_' then
             if v~='—' or k=='hotkey' then
@@ -310,7 +310,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.1',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.2',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -3179,6 +3179,7 @@ function LockOn.new(api,ui,page)
     local gesture={}
     local section=ui:section(page,'LOCK-ON')
     ui:toggle(section,'Захват цели','lockOn')
+    ui:hotkey(section,'Клавиша Lock-on','bind_lockOn')
     ui:toggle(section,'Игроки','lockPlayers')
     ui:toggle(section,'Мобы и боссы','lockMobs')
     ui:slider(section,'Радиус, studs','lockRange',10,250,5)
@@ -3373,7 +3374,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.1'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.2'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
@@ -3425,13 +3426,14 @@ ui:toggle(camera,'FreeCam','freeCam')
 ui:slider(camera,'Скорость полёта', 'flySpeed',5,250,5)
 ui:toggle(camera,'Изменять FOV','fovEnabled')
 ui:slider(camera,'Поле зрения, градусы','fov',30,120,1)
-api.lockOn=import('LockOn').new(api,ui,p)
+
 api.stream=import('Stream').new(state,ctx,ui,p)
 local fog=ui:section(p,'ТУМАН')
 ui:dropdown(fog,'Режим','fog',{'Game','Off','Custom'})
 ui:slider(fog,'Начало, studs','fogStart',0,10000,10)
 ui:slider(fog,'Конец, studs','fogEnd',10,20000,10)
 local fogHelp=ui:label(fog,'Custom: FogEnd > FogStart; Atmosphere временно отключается.',12); fogHelp.TextWrapped=true; fogHelp.Size=UDim2.new(1,0,0,36)
+api.lockOn=import('LockOn').new(api,ui,ctx:tab('Lock-on'))
 p=ctx:tab('Перевод')
 local translation=ui:section(p,'EN → RU / ЖИВОЙ ТЕКСТ')
 ui:toggle(translation,'Включить перевод','translate')
