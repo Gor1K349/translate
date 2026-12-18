@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.5.1 / generated from src/*.luau
+-- Calamity Obsidian 1.5.2 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -14,7 +14,7 @@ State.defaults = {
     targetSearch='', onlySelected=false, selectedTargets={},
     levels=true, health=false,
     lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
-    attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,fightPlayers=false,fightRange=18,
+    attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,partyCheck=true,fightPlayers=false,fightRange=18,
     pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     bind_lootRadar='—',bind_attackWarn='—',bind_autoParry='—',bind_buildView='—',
@@ -276,7 +276,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.1',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.2',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2516,12 +2516,18 @@ function Tools.new(api)
     ui:slider(fight,'Радиус, studs','fightRange',4,80,1)
     ui:slider(fight,'Упреждение, мс','leadMs',0,400,5)
     ui:slider(fight,'Держать F, мс','holdMs',30,400,5)
+    ui:toggle(fight,'Не парировать участников пати','partyCheck')
     ui:toggle(fight,'PvP · поправка на задержку','pvpLatency')
     local stats=ui:label(fight,'',12)
     stats.TextWrapped=true;stats.Size=UDim2.new(1,0,0,44)
     local pv={known=0,unknown=0,late=0,press=0,ms=0,unknownId='-'}
     self.pvp=pv
     local playerTargets={}
+    function self:inParty(p)
+        if not p or not s:get('partyCheck') then return false end
+        local party=me:GetAttribute('Party')
+        return type(party)=='string' and party~='' and party==p:GetAttribute('Party')
+    end
     local function target(o) return playerTargets[o] or registry.targets[o] end
     local status=ui:label(fight,'',13)
     self.recorder=Recorder.new(api,page,function() return self.metrics end)
@@ -2676,7 +2682,7 @@ function Tools.new(api)
             for _,p in ipairs(game:GetService('Players'):GetPlayers()) do
                 local o=p.Character
                 if p~=me and o and o.Parent then
-                    playerTargets[o]={category='players',name=p.Name,humanoid=o:FindFirstChildOfClass('Humanoid')}
+                    playerTargets[o]={category='players',player=p,name=p.Name,humanoid=o:FindFirstChildOfClass('Humanoid')}
                 end
             end
         end
@@ -2765,7 +2771,7 @@ function Tools.new(api)
                                     if not signalTime or left<signalTime then signalTime=left;signalActor=v end
                                 else
                                     if not best or left<best then best=left;attacker=v end
-                                    if not v.fired[index] and (not pressTime or left<pressTime) then pressTime=left;pressActor=v;pressIndex=index end
+                                    if not v.fired[index] and not self:inParty(playerTargets[v.o] and playerTargets[v.o].player) and (not pressTime or left<pressTime) then pressTime=left;pressActor=v;pressIndex=index end
                                 end
                             end
                         end
@@ -2886,7 +2892,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.1'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.2'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
