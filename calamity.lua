@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.5.5 / generated from src/*.luau
+-- Calamity Obsidian 1.5.6 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -15,7 +15,7 @@ State.defaults = {
     levels=true, health=false,
     lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
     attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,partyCheck=true,fightPlayers=false,fightRange=18,
-    pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
+    pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageRange=350,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     bind_lootRadar='—',bind_attackWarn='—',bind_autoParry='—',bind_buildView='—',
     bind_enabled='—',bind_fullbright='—',bind_translate='—',bind_fovEnabled='—',bind_captureHits='—',bind_recordAttacks='—',
@@ -48,6 +48,7 @@ function State.new()
                 if k=='hitTimes' then assert(id:match('^%d+$') and n>=1 and n<=30000) end
             end
         end
+        if k=='damageRange' then assert(v>=25 and v<=1000) end
         if k=='leadMs' then assert(v>=0 and v<=400) end
         if k=='holdMs' then assert(v>=30 and v<=400) end
         if k=='fightRange' then assert(v>=4 and v<=80) end
@@ -276,7 +277,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.5',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.6',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2078,21 +2079,24 @@ local shrineTimes={["81370721796051"]={167},["96562267312965"]={100}}
 skills[cleave]="cleave"
 skills[fuga]="range"
 for key in pairs(shrineTimes) do skills[key]="range" end
-local function matchHit(events,delta,forward,now)
- local d=delta.Magnitude
- local dot=d<.1 and 1 or forward:Dot(delta.Unit)
+local function matchHit(events,delta,forward,now,radius,targetPos)
+ radius=radius or 350
  for i=#events,1,-1 do
   local e=events[i]
   local age=now-e.time
-  if age>1.6 then break end
+  if age>3.6 then continue end
+  local diff=e.origin and targetPos and targetPos-e.origin or delta
+  local d=diff.Magnitude
+  local dot=d<.1 and 1 or (e.forward or forward):Dot(diff.Unit)
+  if e.mode~="melee" and d>radius then continue end
   if e.mode=="cleave" then
-   if age>=.06 and age<=.58 and (d<=18 or (d<=65 and dot>.35)) then return true end
+   if age>=.06 and age<=.58 and (d<=18 or (dot>.35)) then return true end
   elseif e.mode=="range" then
    local model=models[e.key]
    local delay=model and (model.base+model.slope*d)/1000 or 0
-   if d<=180 and (dot>.35 or d<=12) and age>=delay-.16 and age<=delay+.4+(model and 0 or math.min(.95,d/130)) then return true end
+   if (dot>.35 or d<=12) and age>=delay-.16 and age<=delay+.4+(model and 0 or math.min(2.6,d/130)) then return true end
   elseif e.mode=="skill" then
-   if age<=.48 and (d<=22 or (d<=50 and dot>.35)) then return true end
+   if age<=.48+math.clamp((d-50)/200,0,1.2) and (d<=22 or (dot>.35)) then return true end
   elseif age<=.36 and d<=20 and dot>=0 then return true end
  end
  return false
@@ -2173,6 +2177,7 @@ function Combat.controls(ui,page)
  ui:slider(f,"Задержка клика, мс","clickMs",0,300,5)
  local d=ui:section(page,"Счётчик урона")
  ui:toggle(d,"Урон за серию","damageCounter")
+ ui:slider(d,"Радиус урона, studs","damageRange",25,1000,25)
  ui:slider(d,"Сброс серии, сек","damageTime",1,15,1)
  ui:slider(d,"Размер текста","damageSize",12,42,1)
  ui:slider(d,"Смещение X","damageX",-300,300,5)
@@ -2241,7 +2246,9 @@ function Combat.new(api,ui,ready,release,isDown,flash)
  local function mark(key,now)
   if not s:get("damageCounter") then return end
   if #events>=64 then table.remove(events,1) end
-  table.insert(events,{key=key,time=now,mode=skills[key] or (models[key] and "range" or "melee")})
+  local mode=skills[key] or (models[key] and "range" or "melee")
+  local root=mode~="melee" and char and char:FindFirstChild("HumanoidRootPart")
+  table.insert(events,{key=key,time=now,mode=mode,origin=root and root.Position,forward=root and root.CFrame.LookVector})
  end
  local function detach(t)
   local w=watch[t]
@@ -2341,8 +2348,9 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   if not own or not h.RootPart then return end
   local delta=h.RootPart.Position-own.Position
   local now=os.clock()
-  local predicted=matchHit(events,delta,own.CFrame.LookVector,now)
-  if delta.Magnitude>200 and not predicted then return end
+  local radius=s:get("damageRange")
+  local predicted=matchHit(events,delta,own.CFrame.LookVector,now,radius,h.RootPart.Position)
+  if delta.Magnitude>radius and not predicted then return end
   if #losses>=128 then table.remove(losses,1) end
   table.insert(losses,{time=now,amount=amount,predicted=predicted})
  end
@@ -2945,7 +2953,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.5'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.6'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
