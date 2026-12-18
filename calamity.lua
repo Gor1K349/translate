@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.4.7 / generated from src/*.luau
+-- Calamity Obsidian 1.4.8 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -15,7 +15,7 @@ State.defaults = {
     levels=true, health=false,
     lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
     attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,fightPlayers=false,fightRange=18,
-    interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
+    adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     bind_lootRadar='—',bind_attackWarn='—',bind_autoParry='—',bind_buildView='—',
     bind_enabled='—',bind_fullbright='—',bind_translate='—',bind_fovEnabled='—',bind_captureHits='—',bind_recordAttacks='—',
@@ -276,7 +276,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.7',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.8',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2051,8 +2051,69 @@ local me=game.Players.LocalPlayer
 local function id(t)
  return t.Animation and t.Animation.AnimationId:match("%d+")
 end
+local swings={
+ ["122448811740656"]=true,
+ ["134802543745542"]=true,
+ ["90904254724634"]=true,
+ ["84480899035485"]=true,
+ ["115682836985352"]=true,
+ ["113845492952241"]=true,
+ ["76666617193590"]=true,
+ ["83079488772165"]=true,
+ ["133980024879316"]=true,
+ ["138402579012853"]=true,
+ ["106699847175089"]=true,
+ ["114885965628069"]=true,
+ ["76738655875828"]=true,
+ ["117263180337470"]=true,
+ ["131264225104702"]=true,
+ ["79149957583697"]=true,
+ ["108196071946094"]=true,
+ ["99091954901506"]=true,
+ ["72353314044400"]=true,
+ ["113098899713813"]=true,
+ ["88092119912221"]=true,
+ ["97159266591450"]=true,
+ ["129219825970806"]=true,
+ ["97871419492813"]=true,
+ ["109897397573410"]=true,
+ ["123941658087022"]=true,
+ ["132525400882417"]=true,
+ ["95443048065332"]=true,
+ ["116036214859348"]=true,
+ ["123212570763147"]=true,
+ ["113221060146609"]=true,
+ ["72079164539979"]=true,
+ ["116313779610588"]=true,
+ ["133885005498321"]=true,
+ ["85837361060590"]=true,
+ ["79203493319419"]=true,
+ ["77614346729916"]=true,
+ ["92432336078269"]=true,
+ ["100221521555535"]=true,
+ ["113083274222386"]=true,
+ ["79550318979253"]=true,
+ ["95544096191559"]=true,
+ ["115384582499378"]=true,
+ ["139313562097224"]=true,
+ ["91689246956989"]=true,
+ ["125533154447488"]=true,
+ ["101881527397162"]=true,
+ ["132824928477057"]=true,
+ ["87976492209737"]=true,
+ ["73468041872357"]=true,
+ ["113674790364890"]=true,
+ ["87054292547448"]=true,
+}
+function Combat.adapt(old,result)
+ if result=="block" then return math.max(-35,old-10) end
+ if result=="stun" then return math.min(35,old+10) end
+ return old
+end
+
 function Combat.controls(ui,page)
  local f=ui:section(page,"Контратака")
+ ui:toggle(f,"Адаптация M1–M4","adaptiveM1")
  ui:toggle(f,"Ранний F во время удара · тест","interrupt")
  ui:slider(f,"Доп. опережение, мс","earlyMs",0,120,5)
  ui:toggle(f,"Один клик после парирования","smartClick")
@@ -2082,7 +2143,41 @@ function Combat.new(api,ui,ready,release,isDown,flash)
    end
   end
  end
+ local blocks,stuns={},{}
+ local combatFolder=rs:FindFirstChild("Animations")
+ combatFolder=combatFolder and combatFolder:FindFirstChild("Combat")
+ for name,set in pairs({Block=blocks,Stun=stuns}) do
+  local folder=combatFolder and combatFolder:FindFirstChild(name)
+  if folder then
+   for _,o in folder:GetDescendants() do
+    if o:IsA("Animation") then set[o.AnimationId:match("%d+") or ""]=true end
+   end
+  end
+ end
+ self.offsets={}
+ self.results={block=0,stun=0,parry=0}
+ local attempt
+ function self:isSwing(key) return swings[key] end
+ function self:lead(key)
+  return s:get("adaptiveM1") and swings[key] and (self.offsets[key] or 0) or 0
+ end
+ function self:trackPress(key,left)
+  attempt=nil
+  if s:get("adaptiveM1") and swings[key] then attempt={key=key,due=os.clock()+left/1000} end
+ end
+ local function outcome(result)
+  if not attempt or not s:get("autoParry") or not s:get("adaptiveM1") then return end
+  local dt=os.clock()-attempt.due
+  if dt<-.09 or dt>.18 then return end
+  local key=attempt.key
+  attempt=nil
+  self.results[result]+=1
+  self.offsets[key]=Combat.adapt(self.offsets[key] or 0,result)
+  if isDown() then release() end
+ end
+
  local function clear()
+  attempt=nil
   if soundConn then soundConn:Disconnect() soundConn=nil end
   if conn then conn:Disconnect() conn=nil end
 
@@ -2111,7 +2206,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
  end
  local function played(t)
   local key=id(t)
-  if parries[key] then confirm() end
+  if parries[key] then outcome("parry") confirm() elseif blocks[key] then outcome("block") elseif stuns[key] then outcome("stun") end
   if timings[key] and not t.Looped then tracks[t]=timings[key] end
  end
  function self:early()
@@ -2150,7 +2245,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   local ch=me.Character
   local h=ch and ch:FindFirstChildOfClass("Humanoid")
   local a=h and h:FindFirstChildOfClass("Animator")
-  if not (count or s:get("interrupt") or s:get("smartClick")) or not a or h.Health<=0 then
+  if not (count or (s:get("autoParry") and s:get("adaptiveM1")) or s:get("interrupt") or s:get("smartClick")) or not a or h.Health<=0 then
    if char then clear() end
    return
   end
@@ -2498,14 +2593,14 @@ function Tools.new(api)
         for animator,c in pairs(connections) do if not keep[animator] then c:Disconnect();connections[animator]=nil end end
     end
     local down=false
-    local releaseAt,lastPress=0,-1
+    local releaseAt,lastPress,lastUp=0,-1,-1
     local sendDown,sendUp=keypress,keyrelease
     local capable=type(sendDown)=='function' and type(sendUp)=='function'
     local function release()
         if down then
             local ok,result=pcall(sendUp,0x46)
             ok=ok and result~=false
-            down=not ok; if ok then self.metrics.releases+=1; self.recorder:parry('release',self.metrics.lastId,nil) end
+            down=not ok; if ok then lastUp=os.clock(); self.metrics.releases+=1; self.recorder:parry('release',self.metrics.lastId,nil) end
             if not ok then capable=false;flash('Ошибка отпускания F') end
         end
     end
@@ -2556,12 +2651,14 @@ function Tools.new(api)
             warning.TextColor3=best and Color3.fromHex('E47777') or Color3.fromHex('C49A58')
             warning.Text=best and string.format('УДАР   %.0f мс   /   %s',best,attacker.name) or (signalTime and string.format('СИГНАЛ · %.0f мс / %s',signalTime,signalActor.name) or 'Возможная атака · '..unknown.name)
         end
-        if pressTime and pressTime<=s:get('leadMs')+8+combat:early() and s:get('autoParry') and capable and ready() then
-            if not down and now-lastPress>.12 and not input:IsKeyDown(Enum.KeyCode.F) then
+        if pressTime and pressTime<=math.max(8,s:get('leadMs')+8+combat:early()+combat:lead(pressActor.id)) and s:get('autoParry') and capable and ready() then
+            local chain=s:get('adaptiveM1') and combat:isSwing(pressActor.id) and combat:isSwing(self.metrics.lastId) and pressTime<=75 and now-lastPress>.12
+            if down and chain and now>=releaseAt-.08 then release();return end
+            if not down and now-lastUp>=.016 and now-lastPress>.12 and not input:IsKeyDown(Enum.KeyCode.F) then
                 pressActor.fired[pressIndex]=true
                 local ok,result=pcall(sendDown,0x46)
                 if ok and result~=false then
-                    combat:arm(); self.metrics.presses+=1; self.metrics.lastId=pressActor.id; self.metrics.lastTime=pressTime; self.recorder:parry('press',pressActor.id,pressTime); down=true;lastPress=now;releaseAt=now+Tools.holdDuration(s:get('holdMs'),pressTime,s:get('holdThroughHit'))/1000
+                    combat:trackPress(pressActor.id,pressTime); combat:arm(); self.metrics.presses+=1; self.metrics.lastId=pressActor.id; self.metrics.lastTime=pressTime; self.recorder:parry('press',pressActor.id,pressTime); down=true;lastPress=now;releaseAt=now+Tools.holdDuration(s:get('holdMs'),pressTime,s:get('holdThroughHit'))/1000
                 else capable=false;flash('Ошибка ввода F') end
             end
         end
@@ -2653,7 +2750,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.7'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.8'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
