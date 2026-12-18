@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.5.8 / generated from src/*.luau
+-- Calamity Obsidian 1.5.9 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -8,6 +8,7 @@ State.defaults = {
     textColor='#E4E4E4', syncColor=true, font='Code', fontSize=14,
     players=true, npc=false, items=false, quest=false, bosses=false, hostile=false, curses=false, zones=false, shrines=false, bossGates=false,
     fill=0.65, names=true, distances=true, fovEnabled=false, fov=80,
+    extendedRender=false,streamCam=false,streamRange=800,streamDirs=4,streamAhead=400,streamMs=1500,streamTimeout=2,bind_extendedRender='-',bind_streamCam='-',
     freeCam=false,bind_freeCam='-',flySpeed=50,fullbright=false,lightLevel=215, fog='Game', fogStart=0, fogEnd=1000, translate=false, online=false,
     hotkey='RightShift', tab='ESP', width=800, height=560, x=100, y=80,
     profile='default', bindings={}, bindingCategory='items', bindingPath='', bindingName='', objectSearch='',
@@ -48,6 +49,11 @@ function State.new()
                 if k=='hitTimes' then assert(id:match('^%d+$') and n>=1 and n<=30000) end
             end
         end
+        if k=='streamRange' then assert(v>=200 and v<=2000) end
+        if k=='streamDirs' then assert(v>=1 and v<=12 and v%1==0) end
+        if k=='streamAhead' then assert(v>=0 and v<=1200) end
+        if k=='streamMs' then assert(v>=500 and v<=5000) end
+        if k=='streamTimeout' then assert(v>=1 and v<=8) end
         if k=='flySpeed' then assert(v>=5 and v<=250) end
         if k=='lightLevel' then assert(v>=100 and v<=255) end
         if k=='damageRange' then assert(v>=25 and v<=1000) end
@@ -285,7 +291,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.8',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.9',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2535,7 +2541,7 @@ function Tools.report(t,base)
     return table.concat(lines,'\n')
 end
 local Combat=import('Combat')
-local binds={{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
+local binds={{'extendedRender','Extended Render'},{'streamCam','FreeCam Streaming'},{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
 Tools.binds=binds
 function Tools.new(api)
     local ctx,s,registry=api.window,api.state,api.registry
@@ -3012,6 +3018,92 @@ end
 return FreeCam
 
 end
+modules['Stream'] = function()
+local Stream={}
+function Stream.new(s,ctx,ui,page)
+ local player=game:GetService("Players").LocalPlayer
+ local self={alive=true,busy=false,requests=0,errors=0}
+ local box=ui:section(page,"ПОДГРУЗКА МИРА")
+ ui:toggle(box,"Extended Render","extendedRender")
+ ui:slider(box,"Радиус вокруг игрока","streamRange",200,2000,50)
+ ui:slider(box,"Направлений","streamDirs",1,12,1)
+ ui:toggle(box,"FreeCam Streaming","streamCam")
+ ui:slider(box,"Вперёд от камеры","streamAhead",0,1200,50)
+ ui:slider(box,"Интервал, мс","streamMs",500,5000,250)
+ ui:slider(box,"Тайм-аут, сек","streamTimeout",1,8,1)
+ local status=ui:label(box,"",13)
+ status.TextWrapped=true
+ status.Size=UDim2.new(1,0,0,48)
+ local index,nextTime=0,0
+ local params=OverlapParams.new()
+ params.MaxParts=1000
+ local function sample(point)
+  return #workspace:GetPartBoundsInRadius(point,100,params)
+ end
+ local function request(point,mode)
+  self.busy=true
+  self.requests+=1
+  local timeout=s:get("streamTimeout")
+  status.Text=mode.." · запрос "..self.requests
+  task.spawn(function()
+   local ok,res=pcall(function()
+    local before=sample(point)
+    player:RequestStreamAroundAsync(point,timeout)
+    task.wait(.2)
+    return string.format("%s · детали в 100 studs: %d → %d\nЗапросов: %d · ошибок: %d",mode,before,sample(point),self.requests,self.errors)
+   end)
+   self.busy=false
+   if not self.alive then return end
+   if not ok then
+    self.errors+=1
+    self.error=tostring(res)
+    nextTime=os.clock()+5
+   end
+   status.Text=ok and res or ("Ошибка подгрузки: "..self.error)
+  end)
+ end
+ local function reset(k)
+  if k=="freeCam" or k=="extendedRender" or k:sub(1,6)=="stream" then
+   index=0
+   if not self.busy then status.Text="Ожидание" end
+  end
+ end
+ s:subscribe(reset)
+ status.Text="Подгрузка выключена"
+ ctx:connect(game:GetService("RunService").Heartbeat,function()
+  if not self.alive or self.busy or os.clock()<nextTime then return end
+  local fly=s:get("freeCam") and s:get("streamCam")
+  if not fly and not s:get("extendedRender") then
+   status.Text=s:get("streamCam") and "Ожидание FreeCam" or "Подгрузка выключена"
+   nextTime=os.clock()+.25
+   return
+  end
+  nextTime=os.clock()+s:get("streamMs")/1000
+  if not workspace.StreamingEnabled then status.Text="Стриминг игры отключён" return end
+  local cam=workspace.CurrentCamera
+  if not cam then return end
+  if fly then
+   local ahead=s:get("streamAhead")
+   local offset=index%2==0 and 0 or ahead
+   request(cam.CFrame.Position+cam.CFrame.LookVector*offset,"Камера +"..offset)
+  else
+   local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+   if not root then status.Text="Ожидание персонажа" return end
+   local count=s:get("streamDirs")
+   local look=cam.CFrame.LookVector
+   local dir=Vector3.new(look.X,0,look.Z)
+   if dir.Magnitude<.01 then dir=Vector3.new(0,0,-1) end
+   local turn=CFrame.Angles(0,index%count*math.pi*2/count,0)
+   request(root.Position+turn:VectorToWorldSpace(dir.Unit)*s:get("streamRange"),"Игрок "..(index%count+1).."/"..count)
+  end
+  index+=1
+ end)
+ function self:stop() self.alive=false end
+ return self
+end
+return Stream
+
+end
 modules['Main'] = function()
 local State=import('State')
 local Window=import('Window')
@@ -3040,7 +3132,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.8'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.9'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
@@ -3048,7 +3140,7 @@ function api.stop()
     if not api.alive then return end
     if api.targetPicker then api.targetPicker.close() end
     if api.tools then api.tools:stop() end
-    api.freeCam.stop(); api.alive=false; state:save(); ctx:destroy(); translator:stop(); world:stop(); esp:stop(); registry:stop()
+    if api.stream then api.stream:stop() end; api.freeCam.stop(); api.alive=false; state:save(); ctx:destroy(); translator:stop(); world:stop(); esp:stop(); registry:stop()
     if env.CalamityObsidian==api then env.CalamityObsidian=nil end
 end
 local saveRevision=0
@@ -3092,6 +3184,7 @@ ui:toggle(camera,'FreeCam','freeCam')
 ui:slider(camera,'Скорость полёта', 'flySpeed',5,250,5)
 ui:toggle(camera,'Изменять FOV','fovEnabled')
 ui:slider(camera,'Поле зрения, градусы','fov',30,120,1)
+api.stream=import('Stream').new(state,ctx,ui,p)
 local fog=ui:section(p,'ТУМАН')
 ui:dropdown(fog,'Режим','fog',{'Game','Off','Custom'})
 ui:slider(fog,'Начало, studs','fogStart',0,10000,10)
