@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.5.6 / generated from src/*.luau
+-- Calamity Obsidian 1.5.7 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -8,7 +8,7 @@ State.defaults = {
     textColor='#E4E4E4', syncColor=true, font='Code', fontSize=14,
     players=true, npc=false, items=false, quest=false, bosses=false, hostile=false, curses=false, zones=false, shrines=false, bossGates=false,
     fill=0.65, names=true, distances=true, fovEnabled=false, fov=80,
-    fullbright=false, fog='Game', fogStart=0, fogEnd=1000, translate=false, online=false,
+    fullbright=false,lightLevel=215, fog='Game', fogStart=0, fogEnd=1000, translate=false, online=false,
     hotkey='RightShift', tab='ESP', width=800, height=560, x=100, y=80,
     profile='default', bindings={}, bindingCategory='items', bindingPath='', bindingName='', objectSearch='',
     targetSearch='', onlySelected=false, selectedTargets={},
@@ -48,6 +48,7 @@ function State.new()
                 if k=='hitTimes' then assert(id:match('^%d+$') and n>=1 and n<=30000) end
             end
         end
+        if k=='lightLevel' then assert(v>=100 and v<=255) end
         if k=='damageRange' then assert(v>=25 and v<=1000) end
         if k=='leadMs' then assert(v>=0 and v<=400) end
         if k=='holdMs' then assert(v>=30 and v<=400) end
@@ -277,7 +278,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.6',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.7',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -961,14 +962,12 @@ modules['World'] = function()
 local World={}
 function World.new(state,ctx)
     local self={saved={},errors=0}
-    local lift=nil
     local function restore(o,p,entry)
         pcall(function() if o[p]==entry.last then o[p]=entry.original end end)
     end
     local run=game:GetService('RunService')
     local binding='CalamityObsidianWorld'
     function self:stop()
-        if lift then lift:Destroy(); lift=nil end
         if run.UnbindFromRenderStep then run:UnbindFromRenderStep(binding) end
         for o,props in pairs(self.saved) do for p,v in pairs(props) do restore(o,p,v) end end
         self.saved={}
@@ -986,14 +985,14 @@ function World.new(state,ctx)
         if state:get('fovEnabled') and workspace.CurrentCamera then set(workspace.CurrentCamera,'FieldOfView',math.clamp(state:get('fov'),1,120)) end
         local mode=state:get('fog'); local lighting=game:GetService('Lighting')
         if state:get('fullbright') then
-            if not lift or not lift.Parent then
-                lift=Instance.new('ColorCorrectionEffect')
-                lift.Name='ObsidianShadowLift'
-                lift.Brightness=.085
-                lift.Contrast=-.14
-                lift.Parent=lighting
-            end
-        elseif lift then lift:Destroy(); lift=nil end
+            local level=state:get('lightLevel')
+            local outside=math.min(255,level+22)
+            set(lighting,'Ambient',Color3.fromRGB(level,level,level))
+            set(lighting,'OutdoorAmbient',Color3.fromRGB(outside,outside,outside))
+            set(lighting,'Brightness',2)
+            set(lighting,'ExposureCompensation',0.55)
+            if mode=='Game' then mode='Off' end
+        end
         if mode=='Off' or mode=='Custom' then
             set(lighting,'FogStart',mode=='Off' and 1e7 or math.max(0,state:get('fogStart')))
             set(lighting,'FogEnd',mode=='Off' and 1e7+1 or math.max(state:get('fogStart')+1,state:get('fogEnd')))
@@ -2953,7 +2952,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.6'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.7'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
@@ -2998,6 +2997,7 @@ state:subscribe(function(k) if k=='syncColor' then updateTextControl() end end);
 p=ctx:tab('Мир')
 local graphics=ui:section(p,'ГРАФИКА')
 ui:toggle(graphics,'Fullbright','fullbright')
+ui:slider(graphics,'Освещение теней','lightLevel',100,255,5)
 local camera=ui:section(p,'КАМЕРА')
 ui:toggle(camera,'Изменять FOV','fovEnabled')
 ui:slider(camera,'Поле зрения, градусы','fov',30,120,1)
