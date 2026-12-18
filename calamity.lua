@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.4.6 / generated from src/*.luau
+-- Calamity Obsidian 1.4.7 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -276,7 +276,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.6',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.7',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2069,20 +2069,21 @@ function Combat.new(api,ui,ready,release,isDown,flash)
  local ctx,s=api.window,api.state
  local self={clicks=0,total=0,attempts=0}
  local label=ui:make("TextLabel",{Name="ComboDamage",Visible=false,BackgroundTransparency=1,AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(300,56),TextStrokeTransparency=.2,Font=Enum.Font.GothamBold,Text="",AutoLocalize=false},ctx.gui)
- local char,animator,conn,pending,last,expires,stamp
+ local char,animator,conn,soundConn,pending,last,expires,stamp
  local hp,tracks={},{}
  local parries={}
  local rs=game:GetService("ReplicatedStorage")
- for _,path in ipairs({"Animations.Weapons","Models.Weapons"}) do
+ for _,path in ipairs({"Animations.Weapons","Models.Weapons","Animations.Combat.Parry"}) do
   local folder=rs
   for part in path:gmatch("[^.]+") do folder=folder and folder:FindFirstChild(part) end
   if folder then
    for _,o in folder:GetDescendants() do
-    if o:IsA("Animation") and o.Name=="Parry" then parries[o.AnimationId:match("%d+") or ""]=true end
+    if o:IsA("Animation") and (o.Name=="Parry" or path=="Animations.Combat.Parry") then parries[o.AnimationId:match("%d+") or ""]=true end
    end
   end
  end
  local function clear()
+  if soundConn then soundConn:Disconnect() soundConn=nil end
   if conn then conn:Disconnect() conn=nil end
 
   for h,w in pairs(hp) do w.conn:Disconnect() hp[h]=nil end
@@ -2157,11 +2158,14 @@ function Combat.new(api,ui,ready,release,isDown,flash)
    clear()
    char,animator,stamp=ch,a,nil
    conn=a.AnimationPlayed:Connect(played)
+   soundConn=ch.DescendantAdded:Connect(function(o)
+    if ch==char and o:IsA("Sound") and o.Parent==h.RootPart and o.Name:match("^Parry[123]$") then confirm() end
+   end)
    for _,t in a:GetPlayingAnimationTracks() do if timings[id(t)] then played(t) end end
   end
   if not s:get("smartClick") or ((pending or last) and not safe()) then pending=nil last=nil end
   if pending and now>=pending then
-   if now-pending>.2 then pending=nil
+   if now-pending>.35 then pending=nil
    elseif not isDown() and not input:IsKeyDown(Enum.KeyCode.F) and not input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
     pending=nil
     local ok,res=pcall(mouse1click)
@@ -2649,7 +2653,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.6'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.7'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
