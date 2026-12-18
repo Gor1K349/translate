@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.5.2 / generated from src/*.luau
+-- Calamity Obsidian 1.5.3 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -276,7 +276,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.2',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.3',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2064,6 +2064,13 @@ local function indexSkills()
  end
 end
 indexSkills()
+-- Shrine: markerless Cleave plus separately stored model animations.
+local cleave="122809440545627"
+local fuga="81577373761077"
+local shrineTimes={["81370721796051"]={167},["96562267312965"]={100}}
+skills[cleave]="cleave"
+skills[fuga]="range"
+for key in pairs(shrineTimes) do skills[key]="range" end
 local function matchHit(events,delta,forward,now)
  local d=delta.Magnitude
  local dot=d<.1 and 1 or forward:Dot(delta.Unit)
@@ -2071,7 +2078,9 @@ local function matchHit(events,delta,forward,now)
   local e=events[i]
   local age=now-e.time
   if age>1.6 then break end
-  if e.mode=="range" then
+  if e.mode=="cleave" then
+   if age>=.06 and age<=.58 and (d<=18 or (d<=65 and dot>.35)) then return true end
+  elseif e.mode=="range" then
    local model=models[e.key]
    local delay=model and (model.base+model.slope*d)/1000 or 0
    if d<=180 and (dot>.35 or d<=12) and age>=delay-.16 and age<=delay+.4+(model and 0 or math.min(.95,d/130)) then return true end
@@ -2233,10 +2242,11 @@ function Combat.new(api,ui,ready,release,isDown,flash)
  end
  local function observeDamage(t,key)
   detach(t)
-  local w={key=key,prev=-1,links={},marks=timings[key] or extra[key] or {}}
+  local w={key=key,prev=-1,links={},marks=timings[key] or extra[key] or shrineTimes[key] or {}}
   watch[t]=w
+  if key==cleave then mark(key,os.clock()-t.TimePosition/math.max(.1,t.Speed)) end
   if skills[key] and t.GetMarkerReachedSignal then
-   for _,name in ipairs({"Hit","Damage","Shot","Impact","Strike","Kick","Slash","Slam","Explode","Bite","Punch"}) do
+   for _,name in ipairs({"Hit","Damage","Shot","Impact","Strike","Kick","Slash","Slam","Explode","Bite","Punch","Cut","Palm","Release","Detonate","Fire","Lash","Slice"}) do
     table.insert(w.links,t:GetMarkerReachedSignal(name):Connect(function()
      if watch[t]==w then mark(key,os.clock()) end
     end))
@@ -2350,7 +2360,9 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   end
   for t in pairs(tracks) do if not t.IsPlaying then tracks[t]=nil end end
   for t,w in pairs(watch) do
-   if not t.IsPlaying then detach(t)
+   if not t.IsPlaying then
+    if count and w.key==fuga and t.Length>0 and w.prev>=t.Length*1000-250 then mark(w.key,now) end
+    detach(t)
    else
     local pos=t.TimePosition*1000
     if pos<w.prev-100 then w.prev=-1 end
@@ -2892,7 +2904,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.2'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.3'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
