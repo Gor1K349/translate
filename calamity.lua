@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.5.3 / generated from src/*.luau
+-- Calamity Obsidian 1.5.4 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -276,7 +276,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.3',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.4',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -964,7 +964,10 @@ function World.new(state,ctx)
     local function restore(o,p,entry)
         pcall(function() if o[p]==entry.last then o[p]=entry.original end end)
     end
+    local run=game:GetService('RunService')
+    local binding='CalamityObsidianWorld'
     function self:stop()
+        if run.UnbindFromRenderStep then run:UnbindFromRenderStep(binding) end
         for o,props in pairs(self.saved) do for p,v in pairs(props) do restore(o,p,v) end end
         self.saved={}
     end
@@ -983,7 +986,11 @@ function World.new(state,ctx)
         if state:get('fullbright') then
             set(lighting,'Ambient',white)
             set(lighting,'OutdoorAmbient',white)
-            set(lighting,'Brightness',2)
+            set(lighting,'Brightness',0)
+            for _,name in ipairs({'WorldRays','WorldBloom','WorldGrade'}) do
+                local fx=lighting:FindFirstChild(name)
+                if fx and fx:IsA('PostEffect') then set(fx,'Enabled',false) end
+            end
             set(lighting,'GlobalShadows',false)
             set(lighting,'ExposureCompensation',0)
         end
@@ -1000,9 +1007,10 @@ function World.new(state,ctx)
             if next(props)==nil then self.saved[o]=nil end
         end
     end
-    ctx:connect(game:GetService('RunService').Heartbeat,function()
+    local function apply()
         local ok,e=pcall(tick); if not ok then self.errors+=1; self.lastError=tostring(e) end
-    end)
+    end
+    if run.BindToRenderStep then run:BindToRenderStep(binding,Enum.RenderPriority.Last.Value,apply) else ctx:connect(run.Heartbeat,apply) end
     return self
 end
 return World
@@ -2254,7 +2262,11 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   end
  end
 
+ local losses,lastDamage,damageConn={},-math.huge,nil
  local function clear()
+  if damageConn then damageConn:Disconnect() damageConn=nil end
+  table.clear(losses)
+  lastDamage=-math.huge
   releaseMouse()
   verifyUntil=nil
   attempt=nil
@@ -2309,21 +2321,41 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   label.Text=string.format("%s%.1f DMG",self.estimated and "≈ " or "",self.total)
   label.Visible=true
  end
- local function damage(h,amount)
-  if amount<=0 or not s:get("damageCounter") or not char or not h.RootPart then return end
-  local own=char:FindFirstChild("HumanoidRootPart")
-  if not own or h:IsDescendantOf(char) then return end
-  local tag=h:FindFirstChild("creator") or (h.Parent and h.Parent:FindFirstChild("creator"))
-  local exact=tag and tag:IsA("ObjectValue") and (tag.Value==me or tag.Value==char)
-  if not exact then
-   if tag or not matchHit(events,h.RootPart.Position-own.Position,own.CFrame.LookVector,os.clock()) then return end
-  end
+ local function addLoss(amount,exact)
   if not expires or os.clock()>expires then self.total=0 self.estimated=false end
   self.total+=amount
   self.estimated=self.estimated or not exact
   expires=os.clock()+s:get("damageTime")
   display()
  end
+ local function damage(h,before,after)
+  local amount=before-math.max(0,after)
+  if amount<=0 or not s:get("damageCounter") or not char or h:IsDescendantOf(char) then return end
+  local tag=h:FindFirstChild("creator") or (h.Parent and h.Parent:FindFirstChild("creator"))
+  if tag and tag:IsA("ObjectValue") and tag.Value then
+   if tag.Value==me or tag.Value==char then addLoss(amount,true) end
+   return
+  end
+  local own=char:FindFirstChild("HumanoidRootPart")
+  if not own or not h.RootPart then return end
+  local delta=h.RootPart.Position-own.Position
+  local now=os.clock()
+  local predicted=matchHit(events,delta,own.CFrame.LookVector,now)
+  if delta.Magnitude>200 and not predicted then return end
+  if #losses>=128 then table.remove(losses,1) end
+  table.insert(losses,{time=now,amount=amount,predicted=predicted,blocked=char:GetAttribute("DealtDamage")==false})
+ end
+ local function settle(now)
+  for i=#losses,1,-1 do
+   local item=losses[i]
+   if now-item.time>=.09 then
+    table.remove(losses,i)
+    local signal=math.abs(item.time-lastDamage)<=.08
+    if signal or (item.predicted and not item.blocked) then addLoss(item.amount,false) end
+   end
+  end
+ end
+
  local nextScan=0
  function self:update(now)
   if mouseUpAt and (now>=mouseUpAt or not safe() or not s:get("smartClick")) then releaseMouse() end
@@ -2338,6 +2370,9 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   if a~=animator then
    clear()
    char,animator=ch,a
+   damageConn=ch:GetAttributeChangedSignal("DealtDamage"):Connect(function()
+    if ch==char and ch:GetAttribute("DealtDamage")==true then lastDamage=os.clock() end
+   end)
    conn=a.AnimationPlayed:Connect(played)
    soundConn=ch.DescendantAdded:Connect(function(o)
     if ch==char and o:IsA("Sound") and o.Parent==h.RootPart and o.Name:match("^Parry[123]$") then confirm() end
@@ -2374,7 +2409,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
     if t.Speed~=0 then w.prev=pos end
    end
   end
-  if not count then table.clear(events) end
+  if count then settle(now) else table.clear(events) table.clear(losses) end
   if expires and (not count or now>expires) then label.Visible=false expires=nil self.total=0 end
   if now<nextScan then return end
   nextScan=now+.2
@@ -2383,14 +2418,14 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   if count and h.RootPart then
    for _,target in pairs(api.registry.targets) do
     local enemy=target.humanoid
-    if enemy and enemy~=h and enemy.RootPart  then
+    if enemy and enemy~=h then
      keep[enemy]=true
      if not hp[enemy] then
       local prev=enemy.Health
       hp[enemy]={conn=enemy.HealthChanged:Connect(function(value)
-       local loss=prev-value
+       local before=prev
        prev=value
-       damage(enemy,loss)
+       damage(enemy,before,value)
       end)}
      end
     end
@@ -2904,7 +2939,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.3'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.4'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
