@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.4.8 / generated from src/*.luau
+-- Calamity Obsidian 1.4.9 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -15,7 +15,7 @@ State.defaults = {
     levels=true, health=false,
     lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
     attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,fightPlayers=false,fightRange=18,
-    adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
+    pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     bind_lootRadar='—',bind_attackWarn='—',bind_autoParry='—',bind_buildView='—',
     bind_enabled='—',bind_fullbright='—',bind_translate='—',bind_fovEnabled='—',bind_captureHits='—',bind_recordAttacks='—',
@@ -276,7 +276,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.8',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.9',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2428,6 +2428,13 @@ function Tools.new(api)
     ui:slider(fight,'Радиус, studs','fightRange',4,80,1)
     ui:slider(fight,'Упреждение, мс','leadMs',0,400,5)
     ui:slider(fight,'Держать F, мс','holdMs',30,400,5)
+    ui:toggle(fight,'PvP · поправка на задержку','pvpLatency')
+    local stats=ui:label(fight,'',12)
+    stats.TextWrapped=true;stats.Size=UDim2.new(1,0,0,44)
+    local pv={known=0,unknown=0,late=0,press=0,ms=0,unknownId='-'}
+    self.pvp=pv
+    local playerTargets={}
+    local function target(o) return playerTargets[o] or registry.targets[o] end
     local status=ui:label(fight,'',13)
     self.recorder=Recorder.new(api,page,function() return self.metrics end)
     local train=ui:section(page,'КАЛИБРОВКА ПО ПОТЕРЕ HP')
@@ -2521,7 +2528,7 @@ function Tools.new(api)
     end
     local ownHum,healthConn,lastHp
     local function valid(o,root,maxRange)
-        local t=registry.targets[o]
+        local t=target(o)
         if not t or not root or not o.Parent or (t.humanoid and t.humanoid.Health<=0) then return end
         if t.category=='players' and not s:get('fightPlayers') then return end
         local r=o:FindFirstChild('HumanoidRootPart') or (t.humanoid and t.humanoid.RootPart) or (o:IsA('Model') and o.PrimaryPart)
@@ -2548,8 +2555,17 @@ function Tools.new(api)
     local function observe(o,track)
         local anim=track.Animation
         local id=anim and anim.AnimationId:match('%d+')
-        local t=registry.targets[o]
+        local t=target(o)
         if not t or not id or track.Looped then return end
+        if t.category=='players' then
+            if timings(id) then
+                pv.known+=1
+                local hits=timings(id)
+                if track.TimePosition*1000>hits[#hits] then pv.late+=1 end
+            elseif track.Priority.Name:match('^Action') then
+                pv.unknown+=1;pv.unknownId=id
+            end
+        end
         if timings(id) or (s:get('projectilePredict') and ProjectileTimings[id]) or s:get('captureHits') or s:get('attackWarn') then
             active[track]={o=o,id=id,name=t.name,started=os.clock(),fired={}}; self.metrics.observed+=1; if timings(id) then self.metrics.known+=1 end
         end
@@ -2567,11 +2583,20 @@ function Tools.new(api)
             healthConn=h.HealthChanged:Connect(capture)
         end
         local keep={}
-        for o,t in pairs(registry.targets) do
+        table.clear(playerTargets)
+        if s:get('fightPlayers') then
+            for _,p in ipairs(game:GetService('Players'):GetPlayers()) do
+                local o=p.Character
+                if p~=me and o and o.Parent then
+                    playerTargets[o]={category='players',name=p.Name,humanoid=o:FindFirstChildOfClass('Humanoid')}
+                end
+            end
+        end
+        local function visit(o,t)
             local hum=t.humanoid
             if o:IsA('Model') and (not hum or hum.Health>0) and (t.category~='players' or s:get('fightPlayers')) then
                 local part=(hum and hum.RootPart) or o.PrimaryPart
-                if part and (root.Position-part.Position).Magnitude<=math.max(s:get('fightRange'),(s:get('projectilePredict') or s:get('attackWarn')) and 50 or 0)+35 then
+                if playerTargets[o] or part and (root.Position-part.Position).Magnitude<=math.max(s:get('fightRange'),(s:get('projectilePredict') or s:get('attackWarn')) and 50 or 0)+35 then
                     local function attach(animator)
                         if not animator then return end
                         keep[animator]=true
@@ -2590,6 +2615,8 @@ function Tools.new(api)
                 end
             end
         end
+        for o,t in pairs(playerTargets) do visit(o,t) end
+        for o,t in pairs(registry.targets) do if not playerTargets[o] then visit(o,t) end end
         for animator,c in pairs(connections) do if not keep[animator] then c:Disconnect();connections[animator]=nil end end
     end
     local down=false
@@ -2615,7 +2642,7 @@ function Tools.new(api)
         if down and (now>=releaseAt or not root or not ready()) then release() end
         local best,attacker,unknown,pressTime,pressActor,pressIndex,signalTime,signalActor
         for track,v in pairs(active) do
-            if not track.IsPlaying or track.Looped or not v.o.Parent or not registry.targets[v.o] then
+            if not track.IsPlaying or track.Looped or not v.o.Parent or not target(v.o) then
                 active[track]=nil
             else
                 local impacts=timings(v.id)
@@ -2629,6 +2656,7 @@ function Tools.new(api)
                             if model then left=Tools.projectileRemaining(track,impact,distance,model)
                             else left=Tools.remaining(track,impact) end
                             if left and left>=0 and left<=1200 then
+                                if playerTargets[v.o] and s:get('pvpLatency') and not model then left=math.max(0,left-pv.ms) end
                                 if model and not s:get('projectilePredict') then
                                     if not signalTime or left<signalTime then signalTime=left;signalActor=v end
                                 else
@@ -2658,6 +2686,7 @@ function Tools.new(api)
                 pressActor.fired[pressIndex]=true
                 local ok,result=pcall(sendDown,0x46)
                 if ok and result~=false then
+                    if playerTargets[pressActor.o] then pv.press+=1 end
                     combat:trackPress(pressActor.id,pressTime); combat:arm(); self.metrics.presses+=1; self.metrics.lastId=pressActor.id; self.metrics.lastTime=pressTime; self.recorder:parry('press',pressActor.id,pressTime); down=true;lastPress=now;releaseAt=now+Tools.holdDuration(s:get('holdMs'),pressTime,s:get('holdThroughHit'))/1000
                 else capable=false;flash('Ошибка ввода F') end
             end
@@ -2713,6 +2742,9 @@ function Tools.new(api)
         end
         if details>=1 then
             details=0
+            local ok,ping=pcall(function() return me:GetNetworkPing() end)
+            pv.ms=ok and math.clamp(math.round(ping*500),0,60) or 0
+            stats.Text=string.format('PvP · известных %d · поздних %d · F %d · поправка %d мс\nНеизвестных Action %d · ID %s',pv.known,pv.late,pv.press,s:get('pvpLatency') and pv.ms or 0,pv.unknown,pv.unknownId)
             if ctx.window.Visible and s:get('tab')=='Билд' then analyze() end
             if not capable then refresh() end
         end
@@ -2750,7 +2782,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.8'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.9'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
