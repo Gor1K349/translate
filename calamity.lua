@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.5.0 / generated from src/*.luau
+-- Calamity Obsidian 1.5.1 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -276,7 +276,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.0',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.1',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2045,6 +2045,43 @@ return Recorder
 end
 modules['Combat'] = function()
 local timings=import('AttackTimings')
+local extra=import('AttackWarnings')
+local models=import('ProjectileTimings')
+local skills={}
+local function indexSkills()
+ local rs=game:GetService("ReplicatedStorage")
+ local folder=rs:FindFirstChild("Animations")
+ folder=folder and folder:FindFirstChild("Skills")
+ if not folder then return end
+ for _,o in folder:GetDescendants() do
+  if o:IsA("Animation") then
+   local k=o.AnimationId:match("%d+")
+   local path=o:GetFullName():lower()
+   if k and not path:find("victim") and not path:find("received") then
+    skills[k]=(path:find("blood") or path:find("throw") or path:find("shot") or path:find("projectile")) and "range" or "skill"
+   end
+  end
+ end
+end
+indexSkills()
+local function matchHit(events,delta,forward,now)
+ local d=delta.Magnitude
+ local dot=d<.1 and 1 or forward:Dot(delta.Unit)
+ for i=#events,1,-1 do
+  local e=events[i]
+  local age=now-e.time
+  if age>1.6 then break end
+  if e.mode=="range" then
+   local model=models[e.key]
+   local delay=model and (model.base+model.slope*d)/1000 or 0
+   if d<=180 and (dot>.35 or d<=12) and age>=delay-.16 and age<=delay+.4+(model and 0 or math.min(.95,d/130)) then return true end
+  elseif e.mode=="skill" then
+   if age<=.48 and (d<=22 or (d<=50 and dot>.35)) then return true end
+  elseif age<=.36 and d<=20 and dot>=0 then return true end
+ end
+ return false
+end
+
 local Combat={}
 local input=game:GetService("UserInputService")
 local me=game.Players.LocalPlayer
@@ -2130,7 +2167,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
  local ctx,s=api.window,api.state
  local self={clicks=0,total=0,attempts=0}
  local label=ui:make("TextLabel",{Name="ComboDamage",Visible=false,BackgroundTransparency=1,AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(300,56),TextStrokeTransparency=.2,Font=Enum.Font.GothamBold,Text="",AutoLocalize=false},ctx.gui)
- local char,animator,conn,soundConn,pending,last,expires,stamp
+ local char,animator,conn,soundConn,pending,last,expires
  local hp,tracks={},{}
  local parries={}
  local rs=game:GetService("ReplicatedStorage")
@@ -2184,6 +2221,29 @@ function Combat.new(api,ui,ready,release,isDown,flash)
    if ok and result~=false then mouseUpAt=nil end
   end
  end
+ local events,watch={},{}
+ local function mark(key,now)
+  if not s:get("damageCounter") then return end
+  if #events>=64 then table.remove(events,1) end
+  table.insert(events,{key=key,time=now,mode=skills[key] or (models[key] and "range" or "melee")})
+ end
+ local function detach(t)
+  local w=watch[t]
+  if w then for _,c in ipairs(w.links) do c:Disconnect() end watch[t]=nil end
+ end
+ local function observeDamage(t,key)
+  detach(t)
+  local w={key=key,prev=-1,links={},marks=timings[key] or extra[key] or {}}
+  watch[t]=w
+  if skills[key] and t.GetMarkerReachedSignal then
+   for _,name in ipairs({"Hit","Damage","Shot","Impact","Strike","Kick","Slash","Slam","Explode","Bite","Punch"}) do
+    table.insert(w.links,t:GetMarkerReachedSignal(name):Connect(function()
+     if watch[t]==w then mark(key,os.clock()) end
+    end))
+   end
+  end
+ end
+
  local function clear()
   releaseMouse()
   verifyUntil=nil
@@ -2192,6 +2252,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   if conn then conn:Disconnect() conn=nil end
 
   for h,w in pairs(hp) do w.conn:Disconnect() hp[h]=nil end
+  for t in pairs(watch) do detach(t) end table.clear(events)
   table.clear(tracks)
   char,animator,pending,last,expires=nil,nil,nil,nil,nil
   self.total=0 label.Visible=false
@@ -2223,6 +2284,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   end
   if parries[key] then outcome("parry") confirm() elseif blocks[key] then outcome("block") elseif stuns[key] then outcome("stun") end
   if timings[key] and not t.Looped then tracks[t]=timings[key] end
+  if skills[key] or timings[key] or extra[key] then observeDamage(t,key) end
  end
  function self:early()
   if s:get("interrupt") and safe() then
@@ -2241,12 +2303,10 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   if amount<=0 or not s:get("damageCounter") or not char or not h.RootPart then return end
   local own=char:FindFirstChild("HumanoidRootPart")
   if not own or h:IsDescendantOf(char) then return end
-  local tag=h:FindFirstChild("creator")
-  local exact=tag and tag:IsA("ObjectValue") and tag.Value==me
+  local tag=h:FindFirstChild("creator") or (h.Parent and h.Parent:FindFirstChild("creator"))
+  local exact=tag and tag:IsA("ObjectValue") and (tag.Value==me or tag.Value==char)
   if not exact then
-   if tag or not stamp or os.clock()-stamp>.32 then return end
-   local delta=h.RootPart.Position-own.Position
-   if delta.Magnitude>20 or delta:Dot(own.CFrame.LookVector)<0 then return end
+   if tag or not matchHit(events,h.RootPart.Position-own.Position,own.CFrame.LookVector,os.clock()) then return end
   end
   if not expires or os.clock()>expires then self.total=0 self.estimated=false end
   self.total+=amount
@@ -2267,12 +2327,12 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   end
   if a~=animator then
    clear()
-   char,animator,stamp=ch,a,nil
+   char,animator=ch,a
    conn=a.AnimationPlayed:Connect(played)
    soundConn=ch.DescendantAdded:Connect(function(o)
     if ch==char and o:IsA("Sound") and o.Parent==h.RootPart and o.Name:match("^Parry[123]$") then confirm() end
    end)
-   for _,t in a:GetPlayingAnimationTracks() do if timings[id(t)] then played(t) end end
+   for _,t in a:GetPlayingAnimationTracks() do if timings[id(t)] or extra[id(t)] or skills[id(t)] then played(t) end end
   end
   if not s:get("smartClick") or ((pending or last) and not safe()) then pending=nil last=nil end
   if pending and now>=pending then
@@ -2288,14 +2348,21 @@ function Combat.new(api,ui,ready,release,isDown,flash)
     if ok and res~=false then self.clicks+=1 else flash("Ошибка mouse1click") end
    end
   end
-  for t,marks in pairs(tracks) do
-   if not t.IsPlaying then tracks[t]=nil
-   elseif count then
-    for _,ms in ipairs(marks) do
-     if math.abs(t.TimePosition*1000-ms)<75 then stamp=now break end
+  for t in pairs(tracks) do if not t.IsPlaying then tracks[t]=nil end end
+  for t,w in pairs(watch) do
+   if not t.IsPlaying then detach(t)
+   else
+    local pos=t.TimePosition*1000
+    if pos<w.prev-100 then w.prev=-1 end
+    if count and t.Speed~=0 then
+     for _,ms in ipairs(w.marks) do
+      if w.prev<ms-55 and pos>=ms-55 and pos<=ms+180 then mark(w.key,now) end
+     end
     end
+    if t.Speed~=0 then w.prev=pos end
    end
   end
+  if not count then table.clear(events) end
   if expires and (not count or now>expires) then label.Visible=false expires=nil self.total=0 end
   if now<nextScan then return end
   nextScan=now+.2
@@ -2304,7 +2371,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   if count and h.RootPart then
    for _,target in pairs(api.registry.targets) do
     local enemy=target.humanoid
-    if enemy and enemy~=h and enemy.RootPart and (enemy.RootPart.Position-h.RootPart.Position).Magnitude<100 then
+    if enemy and enemy~=h and enemy.RootPart  then
      keep[enemy]=true
      if not hp[enemy] then
       local prev=enemy.Health
@@ -2819,7 +2886,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.0'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.1'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
