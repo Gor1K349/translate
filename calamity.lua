@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.4.9 / generated from src/*.luau
+-- Calamity Obsidian 1.5.0 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -276,7 +276,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.4.9',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.5.0',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2176,7 +2176,17 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   if isDown() then release() end
  end
 
+ local mouseUpAt,verifyUntil
+ self.followUps=0
+ local function releaseMouse()
+  if mouseUpAt then
+   local ok,result=pcall(mouse1release)
+   if ok and result~=false then mouseUpAt=nil end
+  end
+ end
  local function clear()
+  releaseMouse()
+  verifyUntil=nil
   attempt=nil
   if soundConn then soundConn:Disconnect() soundConn=nil end
   if conn then conn:Disconnect() conn=nil end
@@ -2197,7 +2207,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   if not used and i.KeyCode==Enum.KeyCode.F then self:arm() end
   if i.UserInputType==Enum.UserInputType.MouseButton1 then last=nil pending=nil end
  end)
- ctx:connect(input.WindowFocusReleased,function() last=nil pending=nil end)
+ ctx:connect(input.WindowFocusReleased,function() releaseMouse() last=nil pending=nil end)
  local function confirm()
   if not last or os.clock()-last>.65 or not safe() or not s:get("smartClick") then return end
   last=nil
@@ -2206,6 +2216,11 @@ function Combat.new(api,ui,ready,release,isDown,flash)
  end
  local function played(t)
   local key=id(t)
+  if swings[key] and verifyUntil and os.clock()<=verifyUntil then
+   self.followUps+=1
+   verifyUntil=nil
+   pending=nil
+  end
   if parries[key] then outcome("parry") confirm() elseif blocks[key] then outcome("block") elseif stuns[key] then outcome("stun") end
   if timings[key] and not t.Looped then tracks[t]=timings[key] end
  end
@@ -2241,6 +2256,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
  end
  local nextScan=0
  function self:update(now)
+  if mouseUpAt and (now>=mouseUpAt or not safe() or not s:get("smartClick")) then releaseMouse() end
   local count=s:get("damageCounter")
   local ch=me.Character
   local h=ch and ch:FindFirstChildOfClass("Humanoid")
@@ -2261,9 +2277,14 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   if not s:get("smartClick") or ((pending or last) and not safe()) then pending=nil last=nil end
   if pending and now>=pending then
    if now-pending>.35 then pending=nil
-   elseif not isDown() and not input:IsKeyDown(Enum.KeyCode.F) and not input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+   elseif not mouseUpAt and not isDown() and not input:IsKeyDown(Enum.KeyCode.F) and not input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
     pending=nil
-    local ok,res=pcall(mouse1click)
+    local pulse=type(mouse1press)=="function" and type(mouse1release)=="function"
+    local ok,res=pcall(pulse and mouse1press or mouse1click)
+    if ok and res~=false then
+     verifyUntil=now+.55
+     if pulse then mouseUpAt=now+.075 end
+    end
     if ok and res~=false then self.clicks+=1 else flash("Ошибка mouse1click") end
    end
   end
@@ -2638,6 +2659,7 @@ function Tools.new(api)
     ctx:connect(input.WindowFocused,function() focused=true end)
     local combat=Combat.new(api,ui,ready,release,function() return down end,flash)
     self.combat=combat
+    self.metrics.resumed=0
     local function predict(now,root)
         if down and (now>=releaseAt or not root or not ready()) then release() end
         local best,attacker,unknown,pressTime,pressActor,pressIndex,signalTime,signalActor
@@ -2651,6 +2673,21 @@ function Tools.new(api)
                 if distance then
                     if impacts or model then
                         local points=impacts or model.points
+                        if combat:isSwing(v.id) then
+                            if track.Speed==0 then
+                                v.paused=v.paused or now
+                            elseif track.Speed>0 and v.paused then
+                                if now-v.paused>=.12 and not down then
+                                    for i,ms in ipairs(points) do
+                                        if v.fired[i] and track.TimePosition*1000<ms then
+                                            v.fired[i]=nil
+                                            self.metrics.resumed+=1
+                                        end
+                                    end
+                                end
+                                v.paused=nil
+                            end
+                        end
                         for index,impact in ipairs(points) do
                             local left
                             if model then left=Tools.projectileRemaining(track,impact,distance,model)
@@ -2782,7 +2819,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.4.9'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.5.0'}
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
