@@ -1,10 +1,10 @@
--- Sound Radar 1.0 | client
+-- Sound Radar 1.1 | client
 local function identify(raw)
  return raw:match("^rbxassetid://(%d+)") or raw:match("[?&]id=(%d+)") or raw
 end
 local rules={
  {"punch","punch","fist","jab","uppercut"},
- {"music","music","bgm","theme","soundtrack","ost","song"},
+ {"music","music","bgm","theme","soundtrack","ost","song","track","instrumental","remix","osts","soundtracks"},
  {"step","footstep","step","walking","running"},
  {"shot","gunshot","gunfire","shoot","shot"},
  {"sword","sword","slash","blade"},
@@ -26,6 +26,28 @@ local function classify(...)
   end
  end
  return "unknown"
+end
+local function musicKind(kind,group,duration,looped)
+ if classify(group or "")=="music" then return "music" end
+ if kind=="unknown" and looped and duration>=30 then return "music?" end
+ return kind
+end
+local function isMusic(r)
+ return r.kind=="music" or r.kind=="music?"
+end
+local function filterRecords(order,mode,query,out)
+ table.clear(out)
+ local q=query:lower()
+ local inactive={}
+ for i=#order,1,-1 do
+  local r=order[i]
+  local active=(r.active or 0)>0
+  if (mode=="all" or (mode=="music" and isMusic(r)) or (mode=="playing" and (r.active or 0)>0)) and
+    (r.id.." "..r.kind.." "..(r.name or "").." "..(r.source or "")):lower():find(q,1,true) then
+   table.insert(mode=="music" and not active and inactive or out,r)
+  end
+ end
+ for _,r in ipairs(inactive) do table.insert(out,r) end
 end
 -- UI
 local env=getgenv and getgenv() or shared
@@ -54,7 +76,7 @@ local function box(kind,parent,x,y,w,h,label,color)
  o.Parent=parent
  return o
 end
-local panel=box("Frame",gui,0,0,540,404,nil,"111111")
+local panel=box("Frame",gui,0,0,540,442,nil,"111111")
 panel.AnchorPoint=Vector2.new(.5,.5)
 panel.Position=UDim2.fromScale(.5,.5)
 local scale=Instance.new("UIScale",panel)
@@ -65,28 +87,44 @@ local function clampPanel()
  panel.Position=UDim2.fromOffset(math.clamp(center.X,half.X,math.max(half.X,limit.X)),math.clamp(center.Y,half.Y,math.max(half.Y,limit.Y)))
 end
 local function fit()
- scale.Scale=math.min(1,gui.AbsoluteSize.X/552,gui.AbsoluteSize.Y/416)
+ scale.Scale=math.min(1,gui.AbsoluteSize.X/552,gui.AbsoluteSize.Y/454)
  task.defer(clampPanel)
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 fit()
-local drag=box("TextLabel",panel,0,0,456,36,"   SOUND RADAR     /     1.0","191919")
+local drag=box("TextLabel",panel,0,0,456,36,"   SOUND RADAR     /     1.1","191919")
 drag.TextXAlignment=Enum.TextXAlignment.Left
 drag.Active=true
 local mini=box("TextButton",panel,456,0,42,36,"—")
 local quit=box("TextButton",panel,498,0,42,36,"×")
-local body=box("Frame",panel,0,36,540,368,nil,"111111")
+local body=box("Frame",panel,0,36,540,406,nil,"111111")
 local start=box("TextButton",body,10,10,108,32,"Запись","B65353")
 local search=box("TextBox",body,126,10,198,32,"")
 search.PlaceholderText="ID / название / тип"
 search.ClearTextOnFocus=false
 local export=box("TextButton",body,332,10,90,32,"JSON")
 local clear=box("TextButton",body,430,10,100,32,"Очистить")
-local list=box("ScrollingFrame",body,10,52,520,276,nil,"191919")
+local list=box("ScrollingFrame",body,10,90,520,276,nil,"191919")
 list.ScrollBarThickness=4
-local status=box("TextLabel",body,10,332,520,32,"","111111")
+local status=box("TextLabel",body,10,370,520,32,"","111111")
 status.TextXAlignment=Enum.TextXAlignment.Left
 local alive,on,dirty=true,false,true
+local mode="all"
+local tabs={}
+local function selectTab(key)
+ if not tabs[key] then return end
+ mode=key
+ for k,b in pairs(tabs) do b.BackgroundColor3=Color3.fromHex(k==mode and "B65353" or "242424") end
+ list.CanvasPosition=Vector2.zero
+ dirty=true
+end
+for i,t in ipairs({{"all","Все звуки"},{"music","Музыка"},{"playing","Сейчас играет"}}) do
+ local key=t[1]
+ local b=box("TextButton",body,10+(i-1)*175,50,170,32,t[2])
+ tabs[key]=b
+ b.Activated:Connect(function() selectTab(key) end)
+end
+selectTab("all")
 local data,order,queue,head={}, {}, {},1
 local links,watched={},{}
 local notice,untilTime="",0
@@ -113,7 +151,7 @@ connect(input.InputChanged,function(i)
 end)
 mini.Activated:Connect(function()
  body.Visible=not body.Visible
- panel.Size=UDim2.fromOffset(540,body.Visible and 404 or 36)
+ panel.Size=UDim2.fromOffset(540,body.Visible and 442 or 36)
  task.defer(clampPanel)
  mini.Text=body.Visible and "—" or "+"
  dirty=true
@@ -123,17 +161,18 @@ local function record(o,raw)
  local id=identify(raw)
  local r=data[id]
  if not r then
-  r={id=id,count=0,kind="unknown"}
+  r={id=id,count=0,kind="unknown",active=0}
   data[id]=r
   table.insert(order,r)
   if tonumber(id) then table.insert(queue,r) end
  end
  r.count+=1
  r.source=o.Name
- r.group=o.Parent and o.Parent.Name or ""
+ local soundGroup=o:IsA("Sound") and o.SoundGroup
+ r.group=soundGroup and soundGroup.Name or (o.Parent and o.Parent.Name or "")
  r.path=o:GetFullName()
  r.last=os.time()
- local kind=classify(r.source,r.name or "",r.group)
+ local kind=musicKind(classify(r.source,r.name or "",r.group),r.group,o.TimeLength,o:IsA("Sound") and o.Looped or (o:IsA("AudioPlayer") and o.Looping))
  if kind~="unknown" then r.kind=kind end
  dirty=true
 end
@@ -145,7 +184,10 @@ task.spawn(function()
    local ok,info=pcall(function() return market:GetProductInfoAsync(tonumber(r.id),Enum.InfoType.Asset) end)
    if ok and info and info.Name and not table.find({"audio","sound","audioplayer",r.id},info.Name:lower()) then
     r.name=info.Name
-    if r.kind=="unknown" then r.kind=classify(r.name) end
+    if r.kind=="unknown" or r.kind=="music?" then
+     local kind=classify(r.name)
+     if kind~="unknown" then r.kind=kind end
+    end
     dirty=true
    end
   end
@@ -169,7 +211,13 @@ local function watch(o)
  local function check()
   if watched[o]~=w then return end
   local raw=o.IsPlaying and o[prop] or ""
-  if raw==w.raw then return end
+  if raw==w.raw then
+   if w.row and w.row.kind=="unknown" then
+    local kind=musicKind("unknown",w.row.group,o.TimeLength,class=="Sound" and o.Looped or (class=="AudioPlayer" and o.Looping))
+    if kind~="unknown" then w.row.kind=kind dirty=true end
+   end
+   return
+  end
   w.raw=raw
   if w.row then w.row.active-=1 w.row=nil dirty=true end
   if raw~="" then
@@ -180,6 +228,7 @@ local function watch(o)
  end
  w[1]=o:GetPropertyChangedSignal("IsPlaying"):Connect(check)
  w[2]=o:GetPropertyChangedSignal(prop):Connect(check)
+ w.check=check
  check()
 end
 local generation=0
@@ -238,7 +287,7 @@ local function render()
   if r then
    row.Position=UDim2.fromOffset(0,(first+i-1)*28)
    row.Name=r.id
-   row.Text="  "..r.id..(r.kind~="unknown" and " - "..r.kind or "")..(r.name and "   /   "..r.name or "")..(r.count>1 and "   ×"..r.count or "")
+   row.Text="  "..((r.active or 0)>0 and "[PLAY] " or "")..r.id..(r.kind~="unknown" and " - "..r.kind or "")..(r.name and "   /   "..r.name or "")..(r.count>1 and "   ×"..r.count or "")
    row.TextColor3=Color3.fromHex(r.active>0 and "96C699" or "E4E4E4")
   end
  end
@@ -246,19 +295,28 @@ end
 list:GetPropertyChangedSignal("CanvasPosition"):Connect(render)
 search:GetPropertyChangedSignal("Text"):Connect(function() dirty=true list.CanvasPosition=Vector2.zero end)
 task.spawn(function()
+ local nextCheck=0
  while alive do
+  if on and os.clock()>=nextCheck then
+   nextCheck=os.clock()+1
+   for _,w in pairs(watched) do if w.check then pcall(w.check) end end
+  end
   if dirty and body.Visible then
    dirty=false
-   table.clear(filtered)
-   local q=search.Text:lower()
-   for i=#order,1,-1 do
-    local r=order[i]
-    if (r.id.." "..r.kind.." "..(r.name or "").." "..r.source):lower():find(q,1,true) then table.insert(filtered,r) end
+   filterRecords(order,mode,search.Text,filtered)
+   local music,playing=0,0
+   for _,r in ipairs(order) do
+    if isMusic(r) then music+=1 end
+    if (r.active or 0)>0 then playing+=1 end
    end
+   tabs.all.Text="Все звуки ("..#order..")"
+   tabs.music.Text="Музыка ("..music..")"
+   tabs.playing.Text="Сейчас играет ("..playing..")"
    list.CanvasSize=UDim2.fromOffset(0,28*#filtered)
+   list.CanvasPosition=Vector2.new(0,math.clamp(list.CanvasPosition.Y,0,math.max(0,28*#filtered-list.AbsoluteWindowSize.Y)))
    render()
   end
-  status.Text=os.clock()<untilTime and notice or ("ID  "..#filtered.." / "..#order.."     •     Зелёный — играет     •     Нажмите строку для копирования ID")
+  status.Text=os.clock()<untilTime and notice or (not on and "Запись выключена • Нажмите Запись для отслеживания" or "ID "..#filtered.." / "..#order.." • [PLAY] — играет • music? — предположительно музыка")
   task.wait(.2)
  end
 end)
@@ -272,6 +330,6 @@ local function close()
 end
 quit.Activated:Connect(close)
 gui.Destroying:Connect(close)
-local api={close=close,toggle=toggle,save=save,records=function() return data end}
+local api={close=close,toggle=toggle,save=save,records=function() return data end,selectTab=selectTab,tab=function() return mode end,isRecording=function() return on end}
 env.SoundRadarV1=api
 return api
