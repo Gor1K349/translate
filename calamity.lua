@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.6.3 / generated from src/*.luau
+-- Calamity Obsidian 1.6.4 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -11,7 +11,7 @@ State.defaults = {
     extendedRender=false,streamCam=false,streamRange=800,streamDirs=4,streamAhead=400,streamMs=1500,streamTimeout=2,bind_extendedRender='-',bind_streamCam='-',
     lockOn=false,lockPlayers=true,lockMobs=true,lockRange=120,lockSmooth=14,bind_lockOn='-',
     lockSwitch=true,lockSwitchPixels=70,lockSwitchMs=450,
-    freeCam=false,bind_freeCam='-',flySpeed=50,fullbright=false,lightLevel=215, fog='Game', fogStart=0, fogEnd=1000, translate=false, online=false,
+    freeCam=false,bind_freeCam='-',flySpeed=50,fullbright=false,lightLevel=215, serverRegion='Все', fog='Game', fogStart=0, fogEnd=1000, translate=false, online=false,
     hotkey='RightShift', tab='ESP', width=800, height=560, x=100, y=80,
     profile='default', bindings={}, bindingCategory='items', bindingPath='', bindingName='', objectSearch='',
     targetSearch='', onlySelected=false, selectedTargets={},
@@ -42,7 +42,7 @@ function State.new()
         assert(typeof(v)==typeof(default),'Invalid setting type: '..k)
         if typeof(v)=='number' then assert(v==v and math.abs(v)<1e8,'Invalid number') end
         local options={style={'Box','Corners','Highlight'},font={'Code','Gotham','Arial','SourceSansBold'},fog={'Game','Off','Custom'},bindingCategory={'items','quest','npc','hostile','bosses','curses','zones','shrines','bossGates'},tab={'ESP','Тактика','Билд','Бинды','Мир','Lock-on','Перевод','Объекты','Настройки'}}
-        options.defenseMode={'Parry','Block','Dodge'}; options.defenseFallback={'None','Block','Dodge','Parry'}; options.defenseCritical={'Parry','Block','Dodge','Ignore'}; options.dodgeDirection={'Back','Left','Right','Forward'}; options.gearStat={'Strength','Defense','Agility','Intelligence','Output','Barrier','Reserves'}
+        options.serverRegion={'Все','Европа','Северная Америка','Южная Америка','Азия','Океания','Ближний Восток','Африка'}; options.defenseMode={'Parry','Block','Dodge'}; options.defenseFallback={'None','Block','Dodge','Parry'}; options.defenseCritical={'Parry','Block','Dodge','Ignore'}; options.dodgeDirection={'Back','Left','Right','Forward'}; options.gearStat={'Strength','Defense','Agility','Intelligence','Output','Barrier','Reserves'}
         table.insert(options.tab,'Защита'); table.insert(options.tab,'Инвентарь')
         if options[k] then assert(table.find(options[k],v),'Invalid option: '..k) end
         if k=='hotkey' or k:sub(1,5)=='bind_' then
@@ -322,7 +322,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.3',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.4',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -3667,6 +3667,82 @@ end
 return Assist
 
 end
+modules['Servers'] = function()
+local Servers={}
+local regions={['Все']='*',['Европа']='EU',['Северная Америка']='NA',['Южная Америка']='SA',['Азия']='AS',['Океания']='OC',['Ближний Восток']='ME',['Африка']='AF'}
+function Servers.pick(data,region,job,buttons)
+    local best
+    for _,s in ipairs(data.Servers) do
+        if s.Private==false and not s.Here and s.Job~=job and type(s.Job)=='string' and #s.Job>0
+            and s.Mode==data.Mode and (region=='*' or s.Region==region)
+            and type(s.Players)=='number' and type(s.Max)=='number' and s.Players>=0 and s.Players<s.Max
+            and buttons[s.Code] and type(s.Code)=='string' and #s.Code>0 and (not best or s.Players<best.Players) then best=s end
+    end
+    return best
+end
+function Servers.buttons(rows)
+    local buttons={}
+    for _,row in ipairs(rows:GetChildren()) do
+        local join=row:FindFirstChild('Join',true)
+        if join and join.Active and join.Visible and row.Visible then
+            for _,label in ipairs(row:GetChildren()) do
+                if label:IsA('TextLabel') then
+                    local code=label.Text:match('^(%x%x%x%x%x%x)%s')
+                    if code then buttons[code]=buttons[code]==nil and join or false end
+                end
+            end
+        end
+    end
+    return buttons
+end
+function Servers.mount(api,ui,page)
+    local box=ui:section(page,'Серверы')
+    ui:dropdown(box,'Регион','serverRegion',{'Все','Европа','Северная Америка','Южная Америка','Азия','Океания','Ближний Восток','Африка'})
+    local button,busy
+    button=ui:button(box,'Перейти на самый пустой сервер',function()
+        if busy then return end
+        busy=true
+        button.Text='Поиск…'
+        local region=regions[api.state:get('serverRegion')]
+        local connection,opened,menu
+        local ok,msg=pcall(function()
+            local remote=game.ReplicatedStorage.Titan.Remotes.Servers
+            local data
+            connection=remote.OnClientEvent:Connect(function(kind,value)
+                if kind=='list' and type(value)=='table' and type(value.Servers)=='table' then data=value end
+            end)
+            local gui=game.Players.LocalPlayer.PlayerGui
+            menu=gui.ServerList
+            opened=not menu.Enabled
+            if opened then firesignal(gui.ServerStrip.Root.Strip.ServersButton.Activated)
+            else firesignal(menu:FindFirstChild('Refresh',true).Activated) end
+            local untilTime=os.clock()+8
+            repeat task.wait(.1) until data or not api.alive or os.clock()>untilTime
+            if not data then return 'Нет ответа от игры' end
+            task.wait(.2)
+            local buttons=Servers.buttons(menu:FindFirstChild('Rows',true))
+            local best=Servers.pick(data,region,game.JobId,buttons)
+            if not best then return 'Нет подходящих серверов' end
+            
+            local join=buttons[best.Code]
+            if not join or not join.Active then return 'Сервер недоступен' end
+            if not api.alive or region~=regions[api.state:get('serverRegion')] then return 'Поиск отменён' end
+            firesignal(join.Activated) opened=false
+            return string.format('Запрошен переход · %s · %d/%d',best.Code,best.Players,best.Max)
+        end)
+        if connection then connection:Disconnect() end
+        if opened and menu.Enabled then pcall(function() firesignal(menu:FindFirstChild('Close',true).Activated) end) end
+        if not api.alive then return end
+        if not ok then warn('[Servers]',msg) end
+        button.Text=ok and msg or 'Ошибка поиска'
+        task.wait(4)
+        busy=false
+        if api.alive then button.Text='Перейти на самый пустой сервер' end
+    end)
+end
+return Servers
+
+end
 modules['Main'] = function()
 local State=import('State')
 local Window=import('Window')
@@ -3696,7 +3772,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.3'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.4'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
@@ -3747,6 +3823,7 @@ ui:tip(customTextColor,'Применяется, когда синхрониза�
 local function updateTextControl() customTextColor.TextEditable=not state:get('syncColor'); customTextColor.TextColor3=state:get('syncColor') and ui.colors.muted or ui.colors.text end
 state:subscribe(function(k) if k=='syncColor' then updateTextControl() end end); updateTextControl()
 p=ctx:tab('Мир')
+import('Servers').mount(api,ui,p)
 local graphics=ui:section(p,'ГРАФИКА')
 ui:toggle(graphics,'Fullbright','fullbright')
 ui:slider(graphics,'Освещение теней','lightLevel',100,255,5)
