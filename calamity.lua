@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.6.9 / generated from src/*.luau
+-- Calamity Obsidian 1.6.10 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -345,7 +345,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.9',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.10',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -3068,12 +3068,12 @@ function Tools.new(api)
                     counterUntil=now+counterTime/1000+.08
                     return
                 end
-            end
+            elseif counterTime<=s:get('counterLead') then api.assist:prepareCounter() end
             fallback=true
         end
         if pressTime<=math.max(8,s:get('leadMs')+8+combat:early()+combat:lead(pressActor.id)) and (fallback or s:get('autoParry') or s:get('autoDefend')) and capable and ready() then
-            local mode=fallback and 'Parry' or (api.assist and api.assist:mode(pressActor.id) or 'Parry')
-            if s:get('autoDefend') and ctx.window.Visible then return end
+            local mode=(fallback or s:get('autoParry')) and 'Parry' or (api.assist and api.assist:mode(pressActor.id) or 'Parry')
+            if not fallback and not s:get('autoParry') and ctx.window.Visible then return end
             if mode=='Ignore' or mode=='None' then pressActor.fired[pressIndex]=true; return end
             if mode=='Dodge' then
                 if not down and api.assist:dodge() then pressActor.fired[pressIndex]=true end
@@ -3781,7 +3781,13 @@ function Assist.new(api)
         return mode
     end
     function self:counterReady()
-        return cooling('CounterKickCooldown')==false and os.clock()-(self.lastSkill['Counter Kick'] or -100)>=.8
+        local ch,h=character()
+        if not h or not allowed() or ch:GetAttribute('busy') or cooling('CounterKickCooldown')~=false or os.clock()-(self.lastSkill['Counter Kick'] or -100)<.8 then return false end
+        local tool=findTool('Counter Kick')
+        return tool~=nil and tool.Parent~=ch
+    end
+    function self:prepareCounter()
+        if not findTool('Counter Kick') and cooling('CounterKickCooldown')==false then stageSkill('Counter Kick') end
     end
     function self:isMelee(id) return Assets.melee[id]==true end
     function self:counter(id,dist,left)
@@ -3973,7 +3979,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.9'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.10'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
