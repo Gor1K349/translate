@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.6.2 / generated from src/*.luau
+-- Calamity Obsidian 1.6.3 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -15,11 +15,17 @@ State.defaults = {
     hotkey='RightShift', tab='ESP', width=800, height=560, x=100, y=80,
     profile='default', bindings={}, bindingCategory='items', bindingPath='', bindingName='', objectSearch='',
     targetSearch='', onlySelected=false, selectedTargets={},
-    levels=true, health=false,
+    levels=true, health=false, healthBar=false, espHz=30,
+    espColor_players='',espColor_npc='',espColor_items='',espColor_quest='',espColor_bosses='',espColor_hostile='',espColor_curses='',espColor_zones='',espColor_shrines='',espColor_bossGates='',
     lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
     attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,partyCheck=true,fightPlayers=false,fightRange=18,
     pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageRange=350,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
+    autoDefend=false,defenseMode='Parry',defenseFallback='Block',defenseCritical='Parry',dodgeDirection='Back',
+    autoCounter=false,counterRange=12,counterLead=140,autoClash=false,autoVeilChant=false,chantDelay=120,
+    autoHeal=false,autoRCT=false,healBelow=50,healUntil=90,rctEnergy=20,healItems=false,stopBleeding=false,autoBandages=false,bandageStock=3,
+    bestGear=false,gearStat='Strength',bankItems='',autoBank=false,bankFree=3,bankKeep=0,staffNotify=false,
+    bind_autoDefend='—',bind_autoCounter='—',bind_autoClash='—',bind_autoVeilChant='—',bind_autoHeal='—',
     bind_lootRadar='—',bind_attackWarn='—',bind_autoParry='—',bind_buildView='—',
     bind_enabled='—',bind_fullbright='—',bind_translate='—',bind_fovEnabled='—',bind_captureHits='—',bind_recordAttacks='—',
 }
@@ -36,6 +42,8 @@ function State.new()
         assert(typeof(v)==typeof(default),'Invalid setting type: '..k)
         if typeof(v)=='number' then assert(v==v and math.abs(v)<1e8,'Invalid number') end
         local options={style={'Box','Corners','Highlight'},font={'Code','Gotham','Arial','SourceSansBold'},fog={'Game','Off','Custom'},bindingCategory={'items','quest','npc','hostile','bosses','curses','zones','shrines','bossGates'},tab={'ESP','Тактика','Билд','Бинды','Мир','Lock-on','Перевод','Объекты','Настройки'}}
+        options.defenseMode={'Parry','Block','Dodge'}; options.defenseFallback={'None','Block','Dodge','Parry'}; options.defenseCritical={'Parry','Block','Dodge','Ignore'}; options.dodgeDirection={'Back','Left','Right','Forward'}; options.gearStat={'Strength','Defense','Agility','Intelligence','Output','Barrier','Reserves'}
+        table.insert(options.tab,'Защита'); table.insert(options.tab,'Инвентарь')
         if options[k] then assert(table.find(options[k],v),'Invalid option: '..k) end
         if k=='hotkey' or k:sub(1,5)=='bind_' then
             if v~='—' or k=='hotkey' then
@@ -67,6 +75,10 @@ function State.new()
         if k=='holdMs' then assert(v>=30 and v<=400) end
         if k=='fightRange' then assert(v>=4 and v<=80) end
         if k=='damageColor' or k=='color' or k=='textColor' then assert(v:match('^#%x%x%x%x%x%x$'),'Expected #RRGGBB') end
+        if k:sub(1,9)=='espColor_' then assert(v=='' or v:match('^#%x%x%x%x%x%x$'),'Expected #RRGGBB or empty') end
+        if k=='espHz' then assert(v>=10 and v<=60) end
+        local limits={counterRange={4,18},counterLead={20,350},chantDelay={80,500},healBelow={5,95},healUntil={10,100},rctEnergy={0,90},bandageStock={0,30},bankFree={0,20},bankKeep={0,100}}
+        if limits[k] then assert(v>=limits[k][1] and v<=limits[k][2],'Invalid setting range') end
         if k=='selectedTargets' then for key,selected in pairs(v) do assert(type(key)=='string' and type(selected)=='boolean','Invalid selected target') end end
         self.values[k]=v
         for _,f in ipairs(self.listeners) do f(k,v) end
@@ -310,7 +322,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.2',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.3',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -861,7 +873,7 @@ function ESP.new(state,ctx,registry,selection)
     local root=Instance.new('ScreenGui'); root.Name='ObsidianESP'; root.IgnoreGuiInset=true; root.ResetOnSpawn=false; root.DisplayOrder=2900; root.Parent=ctx.gui.Parent
     local highlights=Instance.new('Folder'); highlights.Name='ObsidianLocalHighlights'; highlights.Parent=workspace
     local style,revision={},0
-    local styleKeys={color=true,textColor=true,syncColor=true,thickness=true,style=true,fill=true,font=true,fontSize=true,names=true,distances=true,levels=true,health=true}
+    local styleKeys={color=true,textColor=true,syncColor=true,thickness=true,style=true,fill=true,font=true,fontSize=true,names=true,distances=true,levels=true,health=true,healthBar=true}
     local function refreshStyle()
         local v=state.values
         local ok,tint=pcall(Color3.fromHex,v.color); style.color=ok and tint or Color3.fromHex('B65353')
@@ -869,10 +881,12 @@ function ESP.new(state,ctx,registry,selection)
         style.thickness=math.clamp(v.thickness,1,6); style.mode=v.style
         style.fill=math.clamp(v.fill,0,1); style.font=Enum.Font[v.font] or Enum.Font.Code; style.fontSize=math.clamp(v.fontSize,10,30)
         style.names=v.names; style.distances=v.distances; style.health=v.health; style.levels=v.levels
+        style.healthBar=v.healthBar; style.categoryColors={}; style.syncColor=v.syncColor
+        for key,value in pairs(v) do if key:sub(1,9)=='espColor_' and value~='' then local valid,c=pcall(Color3.fromHex,value); if valid then style.categoryColors[key:sub(10)]=c end end end
         revision+=1
     end
     refreshStyle()
-    state:subscribe(function(key) if styleKeys[key] then refreshStyle() end end)
+    state:subscribe(function(key) if styleKeys[key] or key:sub(1,9)=='espColor_' then refreshStyle() end end)
     local function remove(o)
         local e=self.entries[o]
         if e then e.frame:Destroy(); if e.highlight then e.highlight:Destroy() end; self.entries[o]=nil end
@@ -883,7 +897,9 @@ function ESP.new(state,ctx,registry,selection)
         local label=Instance.new('TextLabel'); label:SetAttribute('ObsidianOwned',true); label.BackgroundTransparency=1; label.Size=UDim2.new(1,160,0,40); label.Position=UDim2.new(0,-80,1,2); label.TextStrokeTransparency=0; label.TextStrokeColor3=Color3.new(); label.AutoLocalize=false; label.Parent=frame
         local lines,geometry={},{}
         for i=1,8 do local l=Instance.new('Frame'); l.BorderSizePixel=0; l.Parent=frame; lines[i]=l; geometry[i]={} end
-        e={frame=frame,label=label,lines=lines,geometry=geometry,revision=-1,shown=false,height=40}
+        local bar=Instance.new('Frame'); bar.BackgroundColor3=Color3.fromHex('151515'); bar.BorderSizePixel=0; bar.Position=UDim2.fromOffset(-7,0); bar.Size=UDim2.new(0,4,1,0); bar.Visible=false; bar.Parent=frame
+        local hp=Instance.new('Frame'); hp.BorderSizePixel=0; hp.AnchorPoint=Vector2.new(0,1); hp.Position=UDim2.fromScale(0,1); hp.Size=UDim2.fromScale(1,1); hp.Parent=bar
+        e={frame=frame,label=label,lines=lines,geometry=geometry,bar=bar,hp=hp,revision=-1,shown=false,height=40}
         self.entries[o]=e; return e
     end
     local function hide(e)
@@ -892,18 +908,19 @@ function ESP.new(state,ctx,registry,selection)
             e.shown=false
         end
     end
-    local function applyStyle(o,e,marker)
-        if e.revision==revision and e.marker==marker then return end; e.marker=marker
-        for _,line in ipairs(e.lines) do line.Visible=marker or style.mode~='Highlight'; line.BackgroundColor3=style.color end
+    local function applyStyle(o,e,marker,category)
+        if e.revision==revision and e.marker==marker and e.category==category then return end; e.marker=marker; e.category=category
+        local tint=style.categoryColors[category] or style.color
+        for _,line in ipairs(e.lines) do line.Visible=marker or style.mode~='Highlight'; line.BackgroundColor3=tint end
         if style.mode=='Highlight' and not marker and not e.highlight then
             local h=Instance.new('Highlight'); h.Enabled=false; h.Adornee=o:IsA('Tool') and o:FindFirstChildWhichIsA('BasePart',true) or o
             h.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop; h.Parent=highlights; e.highlight=h
         end
         if e.highlight then
-            e.highlight.FillColor=style.color; e.highlight.OutlineColor=style.color; e.highlight.FillTransparency=style.fill
+            e.highlight.FillColor=tint; e.highlight.OutlineColor=tint; e.highlight.FillTransparency=style.fill
             e.highlight.Enabled=e.shown and style.mode=='Highlight' and not marker
         end
-        e.label.Font=style.font; e.label.TextSize=style.fontSize; e.label.TextColor3=style.textColor
+        e.label.Font=style.font; e.label.TextSize=style.fontSize; e.label.TextColor3=style.syncColor and tint or style.textColor
         e.revision=revision; e.forceText=true; e.lastW=nil
     end
     local function rect(e,index,x,y,w,h)
@@ -925,13 +942,14 @@ function ESP.new(state,ctx,registry,selection)
             minX=math.min(minX,p.X); minY=math.min(minY,p.Y); maxX=math.max(maxX,p.X); maxY=math.max(maxY,p.Y)
         end
         if maxX<0 or maxY<0 or minX>viewport.X or minY>viewport.Y then return end
+        minX=math.floor(minX+.5); minY=math.floor(minY+.5); maxX=math.floor(maxX+.5); maxY=math.floor(maxY+.5)
         local w,h=maxX-minX,maxY-minY
         if w<1 then minX=(minX+maxX)/2-0.5; w=1 end
         if h<1 then minY=(minY+maxY)/2-0.5; h=1 end
-        local e=entry(o); applyStyle(o,e,target.category=='bossGates'); e.seen=frameNumber
+        local e=entry(o); applyStyle(o,e,target.category=='bossGates',target.category); e.seen=frameNumber
         if e.x~=minX or e.y~=minY then e.frame.Position=UDim2.fromOffset(minX,minY); e.x=minX; e.y=minY end
         if e.w~=w or e.h~=h then e.frame.Size=UDim2.fromOffset(w,h); e.w=w; e.h=h end
-        if e.lastW~=w or e.lastH~=h then
+        if (style.mode~='Highlight' or e.marker) and (e.lastW~=w or e.lastH~=h) then
             local t=style.thickness; local lx=style.mode=='Box' and w or w*0.24; local ly=style.mode=='Box' and h or h*0.24
             rect(e,1,0,0,lx,t); rect(e,2,w-lx,0,lx,t)
             rect(e,3,0,h-t,lx,t); rect(e,4,w-lx,h-t,lx,t)
@@ -946,6 +964,9 @@ function ESP.new(state,ctx,registry,selection)
         local distanceText=style.distances and string.format('[ %.0f studs ]',distance) or nil
         local healthText
         local humanoid=target.humanoid
+        local ratio=style.healthBar and humanoid and humanoid.Parent and humanoid.MaxHealth>0 and math.clamp(humanoid.Health/humanoid.MaxHealth,0,1) or nil
+        if e.bar.Visible~=(ratio~=nil) then e.bar.Visible=ratio~=nil end
+        if ratio and ratio~=e.ratio then e.ratio=ratio; e.hp.Size=UDim2.fromScale(1,ratio); e.hp.BackgroundColor3=Color3.fromRGB(math.floor(220*(1-ratio)+35),math.floor(45+190*ratio),65) end
         if style.health and humanoid and humanoid.Parent then healthText=ESP.healthText(humanoid.Health,humanoid.MaxHealth) end
         if e.forceText or name~=e.name or distanceText~=e.distance or healthText~=e.health then
             local lines={}
@@ -963,7 +984,7 @@ function ESP.new(state,ctx,registry,selection)
         self.visible+=1
     end
     ctx:connect(game:GetService('RunService').RenderStepped,function(dt)
-        self.elapsed+=dt; if self.elapsed<1/30 then return end; self.elapsed=0
+        self.elapsed+=dt; local interval=1/state:get('espHz'); if self.elapsed<interval then return end; self.elapsed%=interval
         local camera=workspace.CurrentCamera; if not camera then return end
         local started=os.clock()
         local character=players.LocalPlayer.Character
@@ -971,14 +992,14 @@ function ESP.new(state,ctx,registry,selection)
         local origin=part and part.Position or camera.CFrame.Position
         local viewport=camera.ViewportSize; local values=state.values; local maxDistance=math.max(0,values.distance)
         frameNumber+=1; self.visible=0
-        for object,target in pairs(registry.targets) do
-            if object.Parent then
+        if values.enabled then for object,target in pairs(registry.targets) do
+            if object.Parent and values[target.category] then
                 local ok,message=pcall(draw,object,target,camera,origin,viewport,maxDistance,values)
                 if not ok then self.errors+=1; self.lastError=tostring(message); if self.entries[object] then self.entries[object].seen=nil; hide(self.entries[object]) end end
             end
-        end
+        end end
         for object,e in pairs(self.entries) do
-            if not object.Parent or not registry.targets[object] then remove(object)
+            if not object.Parent or not registry.targets[object] or (values.enabled and not values[registry.targets[object].category]) then remove(object)
             elseif e.seen~=frameNumber then hide(e) end
         end
         local elapsed=os.clock()-started
@@ -2560,7 +2581,7 @@ function Tools.report(t,base)
     return table.concat(lines,'\n')
 end
 local Combat=import('Combat')
-local binds={{'lockOn','Lock-on'},{'extendedRender','Extended Render'},{'streamCam','FreeCam Streaming'},{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
+local binds={{'autoDefend','Защита'},{'autoCounter','Counter Kick'},{'autoClash','Auto clash'},{'autoVeilChant','Auto veil chant'},{'autoHeal','Автолечение'},{'lockOn','Lock-on'},{'extendedRender','Extended Render'},{'streamCam','FreeCam Streaming'},{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
 Tools.binds=binds
 function Tools.new(api)
     local ctx,s,registry=api.window,api.state,api.registry
@@ -2763,7 +2784,7 @@ function Tools.new(api)
         ownHum=nil
     end
     local function scan(root,h)
-        if not root or not (s:get('autoParry') or s:get('attackWarn') or s:get('captureHits')) then disconnect();return end
+        if not root or not (s:get('autoParry') or s:get('autoDefend') or s:get('autoCounter') or s:get('attackWarn') or s:get('captureHits')) then disconnect();return end
         if h~=ownHum then
             disconnect();ownHum=h;lastHp=h.Health
             healthConn=h.HealthChanged:Connect(capture)
@@ -2828,6 +2849,7 @@ function Tools.new(api)
     local function predict(now,root)
         if down and (now>=releaseAt or not root or not ready()) then release() end
         local best,attacker,unknown,pressTime,pressActor,pressIndex,signalTime,signalActor
+        local counterTime,counterActor,counterIndex,counterDistance
         for track,v in pairs(active) do
             if not track.IsPlaying or track.Looped or not v.o.Parent or not target(v.o) then
                 active[track]=nil
@@ -2864,6 +2886,7 @@ function Tools.new(api)
                                 else
                                     if not best or left<best then best=left;attacker=v end
                                     if not v.fired[index] and not self:inParty(playerTargets[v.o] and playerTargets[v.o].player) and (not pressTime or left<pressTime) then pressTime=left;pressActor=v;pressIndex=index end
+                                    if s:get('autoCounter') and api.assist and api.assist:isMelee(v.id) and distance<=s:get('counterRange') and not v.fired[index] and not self:inParty(playerTargets[v.o] and playerTargets[v.o].player) and (not counterTime or left<counterTime) then counterTime=left;counterActor=v;counterIndex=index;counterDistance=distance end
                                 end
                             end
                         end
@@ -2881,7 +2904,17 @@ function Tools.new(api)
             warning.TextColor3=best and Color3.fromHex('E47777') or Color3.fromHex('C49A58')
             warning.Text=best and string.format('УДАР   %.0f мс   /   %s',best,attacker.name) or (signalTime and string.format('СИГНАЛ · %.0f мс / %s',signalTime,signalActor.name) or 'Возможная атака · '..unknown.name)
         end
-        if pressTime and pressTime<=math.max(8,s:get('leadMs')+8+combat:early()+combat:lead(pressActor.id)) and s:get('autoParry') and capable and ready() then
+        if counterTime and api.assist and ready() and not ctx.window.Visible and not down and api.assist:counter(counterActor.id,counterDistance,counterTime) then
+            counterActor.fired[counterIndex]=true; return
+        end
+        if pressTime and pressTime<=math.max(8,s:get('leadMs')+8+combat:early()+combat:lead(pressActor.id)) and (s:get('autoParry') or s:get('autoDefend')) and capable and ready() then
+            local mode=api.assist and api.assist:mode(pressActor.id) or 'Parry'
+            if s:get('autoDefend') and ctx.window.Visible then return end
+            if mode=='Ignore' or mode=='None' then pressActor.fired[pressIndex]=true; return end
+            if mode=='Dodge' then
+                if not down and api.assist:dodge() then pressActor.fired[pressIndex]=true end
+                return
+            end
             local chain=s:get('adaptiveM1') and combat:isSwing(pressActor.id) and combat:isSwing(self.metrics.lastId) and pressTime<=75 and now-lastPress>.12
             if down and chain and now>=releaseAt-.08 then release();return end
             if not down and now-lastUp>=.016 and now-lastPress>.12 and not input:IsKeyDown(Enum.KeyCode.F) then
@@ -2889,7 +2922,7 @@ function Tools.new(api)
                 local ok,result=pcall(sendDown,0x46)
                 if ok and result~=false then
                     if playerTargets[pressActor.o] then pv.press+=1 end
-                    combat:trackPress(pressActor.id,pressTime); combat:arm(); self.metrics.presses+=1; self.metrics.lastId=pressActor.id; self.metrics.lastTime=pressTime; self.recorder:parry('press',pressActor.id,pressTime); down=true;lastPress=now;releaseAt=now+Tools.holdDuration(s:get('holdMs'),pressTime,s:get('holdThroughHit'))/1000
+                    if mode=='Parry' then combat:trackPress(pressActor.id,pressTime); combat:arm() end; self.metrics.presses+=1; self.metrics.lastId=pressActor.id; self.metrics.lastTime=pressTime; self.recorder:parry('press',pressActor.id,pressTime); down=true;lastPress=now;releaseAt=now+Tools.holdDuration(mode=='Block' and math.max(s:get('holdMs'),280) or s:get('holdMs'),pressTime,mode=='Block' or s:get('holdThroughHit'))/1000
                 else capable=false;flash('Ошибка ввода F') end
             end
         end
@@ -2907,8 +2940,8 @@ function Tools.new(api)
             table.clear(active)
             refresh()
         end
-        if k=='autoParry' then
-            if not s:get(k) then release() end
+        if k=='autoParry' or k=='autoDefend' then
+            if not s:get('autoParry') and not s:get('autoDefend') then release() end
             if s:get(k) and not capable then flash('Нет keypress / keyrelease') end
         end
         if k=='captureHits' and s:get(k) then candidates={};sample.Text='Ожидание одиночного удара' end
@@ -2957,6 +2990,7 @@ function Tools.new(api)
     return self
 end
 return Tools
+
 end
 modules['FreeCam'] = function()
 local FreeCam={}
@@ -3345,6 +3379,294 @@ end
 return LockOn
 
 end
+modules['DefenseAssets'] = function()
+local melee,critical={},{}
+melee['122448811740656']=true
+melee['134802543745542']=true
+melee['90904254724634']=true
+melee['84480899035485']=true
+melee['81261803191208']=true
+melee['124516460444724']=true
+critical['124516460444724']=true
+melee['115682836985352']=true
+melee['113845492952241']=true
+melee['76666617193590']=true
+melee['83079488772165']=true
+melee['73729788843634']=true
+melee['139548950640534']=true
+critical['139548950640534']=true
+melee['133980024879316']=true
+melee['138402579012853']=true
+melee['106699847175089']=true
+melee['114885965628069']=true
+melee['123960549713219']=true
+critical['123960549713219']=true
+melee['95374094678404']=true
+melee['76738655875828']=true
+melee['117263180337470']=true
+melee['131264225104702']=true
+melee['79149957583697']=true
+melee['88092119912221']=true
+melee['97159266591450']=true
+melee['129219825970806']=true
+melee['97871419492813']=true
+melee['121027865171941']=true
+melee['91054245077721']=true
+melee['85365041191524']=true
+critical['85365041191524']=true
+critical['139865248758004']=true
+melee['116036214859348']=true
+melee['123212570763147']=true
+melee['113221060146609']=true
+melee['72079164539979']=true
+melee['116313779610588']=true
+melee['133885005498321']=true
+melee['85837361060590']=true
+melee['79203493319419']=true
+melee['85179806198173']=true
+critical['85179806198173']=true
+melee['77614346729916']=true
+melee['92432336078269']=true
+melee['100221521555535']=true
+melee['113083274222386']=true
+melee['81177407930567']=true
+critical['81177407930567']=true
+melee['79550318979253']=true
+melee['95544096191559']=true
+melee['115384582499378']=true
+melee['139313562097224']=true
+melee['122677797309770']=true
+critical['122677797309770']=true
+melee['91689246956989']=true
+melee['125533154447488']=true
+melee['101881527397162']=true
+melee['132824928477057']=true
+melee['81118066680964']=true
+critical['81118066680964']=true
+critical['115817949566917']=true
+melee['75398465664293']=true
+critical['75398465664293']=true
+return {melee=melee,critical=critical}
+
+end
+modules['Assist'] = function()
+local Assets=import('DefenseAssets')
+local Assist={}
+function Assist.healthWanted(active,hp,energy,efficiency,low,high,reserve)
+    if energy<=reserve then return false end
+    if active then return hp<math.max(low+1,high) end
+    return hp<=low and efficiency>0
+end
+function Assist.new(api)
+    local s,ctx,ui=api.state,api.window,api.window.ui
+    local players=game:GetService('Players'); local me=players.LocalPlayer
+    local rs=game:GetService('ReplicatedStorage'); local input=game:GetService('UserInputService')
+    local guiService=game:GetService('GuiService'); local run=game:GetService('RunService')
+    local self={alive=true,held={},lastSkill={},status='Готово',staffSeen={},pending={},stats={skills=0,chants=0,requests=0}}
+    local titan=rs:FindFirstChild('Titan'); local remotes=titan and titan:FindFirstChild('Remotes')
+    local supported=game.GameId==10771959469 and game.PlaceId==92364864530407
+    local function loadModule(parent,name)
+        local o=parent and parent:FindFirstChild(name); if not o then return end
+        local ok,m=pcall(require,o); if ok then return m end
+    end
+    local entity=rs:FindFirstChild('Entity'); local replicator=loadModule(entity and entity:FindFirstChild('Replicators'),'EntityReplicator')
+    local items=loadModule(titan,'Items'); local buffs=loadModule(titan,'GearBuffs')
+    local craft=loadModule(titan,'Crafting')
+    local function status(msg) self.status=msg; self.statusAt=os.clock() end
+    local function notify(msg)
+        status(msg); ctx.notice=msg; ctx.noticeUntil=os.clock()+8
+        pcall(function() game:GetService('StarterGui'):SetCore('SendNotification',{Title='CALAMITY / OBSIDIAN',Text=msg,Duration=7}) end)
+    end
+    local p=ctx:tab('Защита'); local d=ui:section(p,'ЗАЩИТА')
+    ui:toggle(d,'Автоматическая защита','autoDefend'); ui:hotkey(d,'Клавиша защиты','bind_autoDefend')
+    ui:dropdown(d,'Основной режим','defenseMode',{'Parry','Block','Dodge'})
+    ui:dropdown(d,'Если недоступен','defenseFallback',{'None','Block','Dodge','Parry'})
+    ui:dropdown(d,'Критические атаки','defenseCritical',{'Parry','Block','Dodge','Ignore'})
+    ui:dropdown(d,'Направление уклонения','dodgeDirection',{'Back','Left','Right','Forward'})
+    local c=ui:section(p,'COUNTER KICK · БЛИЖНИЕ АТАКИ')
+    ui:toggle(c,'Использовать Counter Kick','autoCounter'); ui:hotkey(c,'Клавиша Counter Kick','bind_autoCounter')
+    ui:slider(c,'Радиус, studs','counterRange',4,18,1); ui:slider(c,'Опережение, мс','counterLead',20,350,5)
+    local chant=ui:section(p,'CLASH / VEIL')
+    ui:toggle(chant,'Auto clash','autoClash'); ui:hotkey(chant,'Клавиша clash','bind_autoClash')
+    ui:toggle(chant,'Auto veil chant','autoVeilChant'); ui:hotkey(chant,'Клавиша veil','bind_autoVeilChant'); ui:slider(chant,'Задержка клавиши, мс','chantDelay',80,500,10)
+    local heal=ui:section(p,'ВОССТАНОВЛЕНИЕ')
+    ui:toggle(heal,'Автолечение','autoHeal'); ui:hotkey(heal,'Клавиша автолечения','bind_autoHeal')
+    ui:slider(heal,'Лечить ниже HP %','healBelow',5,95,5); ui:slider(heal,'Лечить до HP %','healUntil',10,100,5)
+    ui:toggle(heal,'Reversed Cursed Technique','autoRCT'); ui:slider(heal,'Остаток энергии %','rctEnergy',0,90,5)
+    ui:toggle(heal,'Предметы вне боя','healItems'); ui:toggle(heal,'Остановить кровотечение','stopBleeding')
+    local info=ui:label(heal,'',12); info.TextWrapped=true; info.Size=UDim2.new(1,0,0,44)
+    p=ctx:tab('Инвентарь'); local gear=ui:section(p,'ЭКИПИРОВКА')
+    ui:toggle(gear,'Подбирать лучшую экипировку','bestGear'); ui:dropdown(gear,'Основная характеристика','gearStat',{'Strength','Defense','Agility','Intelligence','Output','Barrier','Reserves'})
+    local inv=ui:section(p,'БАНК')
+    ui:input(inv,'ID предметов через запятую','bankItems'); ui:toggle(inv,'Складывать при заполнении','autoBank'); ui:slider(inv,'Свободных слотов не более','bankFree',0,20,1); ui:slider(inv,'Оставлять каждого','bankKeep',0,100,1)
+    local craftUI=ui:section(p,'РАСХОДНИКИ')
+    ui:toggle(craftUI,'Крафт бинтов из травы','autoBandages'); ui:slider(craftUI,'Минимальный запас бинтов','bandageStock',0,30,1)
+    local invInfo=ui:label(craftUI,'',12); invInfo.Size=UDim2.new(1,0,0,32)
+    local staff=ui:section(p,'ПЕРСОНАЛ')
+    ui:toggle(staff,'Уведомлять о персонале группы','staffNotify'); local staffInfo=ui:label(staff,'Группа 819859458 · ранг от 199',12)
+    local focused=true; ctx:connect(input.WindowFocusReleased,function() focused=false end); ctx:connect(input.WindowFocused,function() focused=true end)
+    local function allowed()
+        return self.alive and supported and focused and not ctx.window.Visible and not ctx.captureKey and not input:GetFocusedTextBox() and not guiService.MenuIsOpen and not me:GetAttribute('InMenu') and not me:GetAttribute('InDialogue')
+    end
+    local function character() local ch=me.Character; local h=ch and ch:FindFirstChildOfClass('Humanoid'); if h and h.Health>0 then return ch,h end end
+    local function cooling(name)
+        local e=replicator and replicator.Entity
+        if not e then return nil end
+        local ok,v=pcall(function() return e[name] end); if ok then return v~=nil end
+    end
+    local function findTool(name)
+        local ch=me.Character; local bp=me:FindFirstChildOfClass('Backpack')
+        local tool=(ch and ch:FindFirstChild(name)) or (bp and bp:FindFirstChild(name))
+        return tool and tool:IsA('Tool') and tool:GetAttribute('TitanSkill')==true and tool or nil
+    end
+    function self:inspectSkill(name)
+        local tool=findTool(name)
+        local ok,list=pcall(game:GetService('HttpService').JSONDecode,game:GetService('HttpService'),me:GetAttribute('SkillList') or '[]')
+        local known=false; if ok and type(list)=='table' then for _,skill in ipairs(list) do if skill.name==name and not skill.locked then known=true;break end end end
+        return tool,known
+    end
+    local staging=false; local lastStage={}
+    local function stageSkill(name,expires)
+        local _,known=self:inspectSkill(name); if staging or not known or not allowed() or os.clock()-(lastStage[name] or -100)<3 then return false end
+        local remote=remotes and remotes:FindFirstChild('SetHotbar'); if not remote or not remote:IsA('RemoteFunction') then return false end
+        local http=game:GetService('HttpService'); local attr='Hotbar2'; local barIndex=2
+        if me:GetAttribute('BarNow')==2 then attr='Hotbar';barIndex=1 end
+        local raw=me:GetAttribute(attr); local ok,original=pcall(http.JSONDecode,http,raw or '[]'); if not ok or type(original)~='table' then return false end
+        local n=tonumber(me:GetAttribute('HotbarSlots')); if not n or n<1 or n>9 then return false end
+        local modified=table.clone(original); local slot=n
+        for i=1,n do if not modified[i] or modified[i]=='' then slot=i; break end end
+        if table.find(modified,name) then return false end
+        for i=1,n do if modified[i]==nil then modified[i]='' end end; modified[slot]=name
+        local function sameBar()
+            local success,v=pcall(http.JSONDecode,http,me:GetAttribute(attr) or '[]'); if not success or type(v)~='table' then return false end
+            for i=1,n do if (v[i] or '')~=(modified[i] or '') then return false end end; return true
+        end
+        staging=true; lastStage[name]=os.clock()
+        task.spawn(function()
+            local success,result=pcall(remote.InvokeServer,remote,modified,barIndex==2 and 2 or nil)
+            if success and result==true then
+                local limit=os.clock()+1.5
+                repeat task.wait(.03) until findTool(name) or os.clock()>=limit or not self.alive
+                if self.alive and (not expires or os.clock()<expires) and sameBar() then self:skill(name); task.wait(.65) end
+                if sameBar() then local restored,accepted=pcall(remote.InvokeServer,remote,original,barIndex==2 and 2 or nil); if not restored or accepted~=true then status('Не удалось восстановить хотбар · проверь вручную') end end
+            end
+            staging=false
+        end)
+        return false -- Never count asynchronous slot assignment as a successful cast.
+    end
+    function self:skill(name,expires)
+        local ch,h=character(); if not allowed() or not h then return false end
+        local tool=findTool(name); if not tool then return stageSkill(name,expires) end
+        local cd=cooling(name:gsub(' and ','And'):gsub('%s','')..'Cooldown')
+        if (cd~=false and not (name=='Reversed Cursed Technique' and ch:GetAttribute('ReversedCursed')==true)) or ch:GetAttribute('busy') or os.clock()-(self.lastSkill[name] or -100)<.8 then return false end
+        -- Native HUD equips a skill Tool, regardless of assigned hotbar slot.
+        self.lastSkill[name]=os.clock()
+        local ok=pcall(function() if tool.Parent==ch then h:UnequipTools() else h:EquipTool(tool) end end)
+        if ok then self.stats.skills+=1 end; return ok
+    end
+    local function tap(vk,key,duration)
+        if not allowed() or type(keypress)~='function' or type(keyrelease)~='function' or input:IsKeyDown(key) or self.held[vk] then return false end
+        local ok,result=pcall(keypress,vk); if not ok or result==false then return false end
+        self.held[vk]=true; task.delay(duration,function() if self.held[vk] then pcall(keyrelease,vk); self.held[vk]=nil end end); return true
+    end
+    local directions={Back={0x53,Enum.KeyCode.S},Left={0x41,Enum.KeyCode.A},Right={0x44,Enum.KeyCode.D},Forward={0x57,Enum.KeyCode.W}}
+    local keys=loadModule(rs:FindFirstChild('Utilities') and rs.Utilities:FindFirstChild('Enums'),'Keybinds')
+    local function virtualKey(key) local name=key and key.Name; if name and #name==1 and name:match('^[A-Z]$') then return name:byte() end end
+    function self:dodge()
+        if not allowed() or os.clock()-(self.lastDodge or -100)<.6 then return false end
+        local k=keys and keys.Dash; local vk=virtualKey(k); if not vk then status('Клавиша Dash не определена'); return false end
+        local d=directions[s:get('dodgeDirection')]; if not d then return false end
+        if not input:IsKeyDown(d[2]) and not tap(d[1],d[2],.16) then return false end
+        local ok=tap(vk,k,.045); if ok then self.lastDodge=os.clock() end; return ok
+    end
+    function self:mode(id)
+        if not s:get('autoDefend') then return 'Parry' end
+        local mode=Assets.critical[id] and s:get('defenseCritical') or s:get('defenseMode')
+        if mode=='Dodge' and (cooling('DashCooldown')==true or os.clock()-(self.lastDodge or -100)<.6) then return s:get('defenseFallback') end
+        if mode=='Parry' and cooling('ParryCooldown')==true then return s:get('defenseFallback') end
+        return mode
+    end
+    function self:isMelee(id) return Assets.melee[id]==true end
+    function self:counter(id,dist,left)
+        return s:get('autoCounter') and Assets.melee[id] and dist and dist<=s:get('counterRange') and left<=s:get('counterLead') and self:skill('Counter Kick',os.clock()+math.max(0,left-20)/1000) or false
+    end
+    local chantSerial=0
+    for _,spec in ipairs({{'ClashChant','autoClash'},{'VeilChant','autoVeilChant'}}) do
+        local remote=remotes and remotes:FindFirstChild(spec[1]); local setting=spec[2]
+        if remote and remote:IsA('RemoteEvent') then ctx:connect(remote.OnClientEvent,function(token,letters,deadline)
+            if type(token)~='string' then return end; chantSerial+=1; local serial=chantSerial
+            if not s:get(setting) or not allowed() or type(letters)~='table' or #letters==0 or #letters>12 or type(deadline)~='number' then return end
+            local sequence={}; for _,letter in ipairs(letters) do if type(letter)~='string' or not letter:match('^[A-Z]$') or not Enum.KeyCode[letter] then return end; table.insert(sequence,letter) end
+            task.spawn(function()
+                for _,letter in ipairs(sequence) do task.wait(s:get('chantDelay')/1000); if serial~=chantSerial or not s:get(setting) or not allowed() then return end
+                    if not tap(letter:byte(),Enum.KeyCode[letter],.035) then return end; self.stats.chants+=1
+                end
+            end)
+        end) end
+    end
+    local function counts() local bag=me:FindFirstChild('Inventory'); return bag and bag:GetAttributes() or {} end
+    local busy=false
+    local function request(name,...)
+        if busy or not self.alive or not supported then return false end
+        local remote=remotes and remotes:FindFirstChild(name); if not remote or not remote:IsA('RemoteFunction') then status('Нет '..name); return false end
+        local args=table.pack(...); busy=true
+        task.spawn(function() local ok,result,why=pcall(remote.InvokeServer,remote,table.unpack(args,1,args.n)); busy=false; if not self.alive then return end
+            self.stats.requests+=1; local accepted=ok and (result==true or type(result)=='table' and result.Ok==true); status(name..(accepted and ' · выполнено' or ' · отказ: '..tostring(ok and (type(result)=='table' and result.Why or why) or result)))
+        end); return true
+    end
+    local function item(id) return items and items.Get and items.Get(id) end
+    local function listBank() local result={} local seen={} for id in s:get('bankItems'):gmatch('[%w_]+') do if not seen[id] and item(id) then seen[id]=true; result[#result+1]=id end end return result end
+    local queue={}
+    ui:button(inv,'Положить выбранное в банк',function() for _,id in ipairs(listBank()) do table.insert(queue,{'put',id}) end end)
+    ui:button(inv,'Забрать выбранное из банка',function() for _,id in ipairs(listBank()) do table.insert(queue,{'take',id}) end end)
+    local function score(id) local ok,v=pcall(function() return buffs.For(me,id) end); return ok and type(v)=='table' and (tonumber(v[s:get('gearStat')]) or 0) or 0 end
+    local function bestGear(bag)
+        if not (items and buffs and buffs.WornIds and buffs.For) then return end
+        local worn=buffs.WornIds(me); if type(worn)~='table' then return end
+        local slots={Shirt={},Pants={},Accessory={}}
+        for id,n in pairs(bag) do local d=type(n)=='number' and n>0 and item(id); if d and slots[d.Kind] and d.Use and d.Use.Wear then table.insert(slots[d.Kind],id) end end
+        local function sort(t) table.sort(t,function(a,b) local x,y=score(a),score(b); return x==y and a<b or x>y end) end
+        for _,kind in ipairs({'Shirt','Pants','Accessory'}) do sort(slots[kind]) end
+        for _,spec in ipairs({{'Shirt','shirt'},{'Pants','pants'}}) do local id=slots[spec[1]][1]; if id and id~=worn[spec[2]] and score(id)>score(worn[spec[2]] or '') then return request('UseItem',id) end end
+        -- Accessory slots have a game-side replacement policy; only fill empty slots automatically.
+        local equipped=worn.gear or {}; if #equipped<3 then for _,id in ipairs(slots.Accessory) do if not table.find(equipped,id) and score(id)>0 then return request('UseItem',id) end end end
+    end
+    local function inspectStaff(p)
+        if not self.alive or not s:get('staffNotify') or self.staffSeen[p.UserId] then return end
+        self.staffSeen[p.UserId]=true
+        task.spawn(function() local ok,rank=pcall(function() return p:GetRankInGroup(819859458) end); if self.alive and s:get('staffNotify') and p.Parent==players then if ok and rank>=199 then notify('Персонал: '..p.Name..' · ранг '..rank) elseif not ok then self.staffSeen[p.UserId]=nil end end end)
+    end
+    ctx:connect(players.PlayerAdded,inspectStaff); ctx:connect(players.PlayerRemoving,function(p) self.staffSeen[p.UserId]=nil end)
+    s:subscribe(function(k) if k=='staffNotify' and s:get(k) then table.clear(self.staffSeen); for _,p in ipairs(players:GetPlayers()) do inspectStaff(p) end end end)
+    if s:get('staffNotify') then for _,p in ipairs(players:GetPlayers()) do inspectStaff(p) end end
+    local lastPoll,lastInventory=0,0
+    ctx:connect(run.Heartbeat,function()
+        if not self.alive then return end; local now=os.clock(); if now-lastPoll<.2 then return end; lastPoll=now
+        info.Text=self.status; invInfo.Text=self.status
+        local ch,h=character(); if not ch then return end
+        local rct=ch:GetAttribute('ReversedCursed')==true
+        local maxEnergy=me:GetAttribute('MaxCursedEnergy'); local energy=me:GetAttribute('CursedEnergy'); local hp=h.MaxHealth>0 and h.Health/h.MaxHealth*100 or 100
+        if allowed() and s:get('autoHeal') and s:get('autoRCT') and type(maxEnergy)=='number' and maxEnergy>0 and type(energy)=='number' then
+            local wanted=Assist.healthWanted(rct,hp,energy/maxEnergy*100,tonumber(me:GetAttribute('RCTEfficiency')) or 0,s:get('healBelow'),s:get('healUntil'),s:get('rctEnergy'))
+            if wanted~=rct then self:skill('Reversed Cursed Technique') end
+        end
+        if now-lastInventory<1.5 or busy then return end; lastInventory=now
+        if not supported or not allowed() then return end
+        local bag=counts()
+        if s:get('stopBleeding') and (tonumber(ch:GetAttribute('Bleeding')) or 0)>0 and (bag.bandage or 0)>0 then request('UseItem','bandage'); return end
+        if s:get('autoHeal') and s:get('healItems') and hp<s:get('healBelow') and ch:GetAttribute('state')=='neutral' and not ch:GetAttribute('busy') and not rct and (bag.bandage or 0)>0 then request('UseItem','bandage'); return end
+        if s:get('autoBandages') and (bag.bandage or 0)<s:get('bandageStock') and (bag.herbs or 0)>=4 and (tonumber(me:GetAttribute('Yen')) or 0)>=50 then request('Crafting','make','bandage',1); return end
+        if #queue>0 then local q=table.remove(queue,1); local amount=q[1]=='put' and math.max(0,(bag[q[2]] or 0)-s:get('bankKeep')) or 1; if amount>0 then request('Bank',q[1],q[2],amount) end; return end
+        if s:get('autoBank') and items then local used=0; for id,n in pairs(bag) do local d=type(n)=='number' and n>0 and item(id); if d then used+=math.ceil(n/math.max(1,tonumber(d.Stack) or 1)) end end
+            if (tonumber(me:GetAttribute('InventorySlots')) or math.huge)-used<=s:get('bankFree') then for _,id in ipairs(listBank()) do local n=(bag[id] or 0)-s:get('bankKeep'); if n>0 then request('Bank','put',id,n); return end end end end
+        if s:get('bestGear') then pcall(bestGear,bag) end
+    end)
+    function self:stop() self.alive=false; chantSerial+=1; for vk in pairs(self.held) do pcall(keyrelease,vk) end; table.clear(self.held); table.clear(queue) end
+    return self
+end
+return Assist
+
+end
 modules['Main'] = function()
 local State=import('State')
 local Window=import('Window')
@@ -3374,7 +3696,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.2'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.3'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
@@ -3382,6 +3704,7 @@ function api.stop()
     if not api.alive then return end
     if api.targetPicker then api.targetPicker.close() end
     if api.tools then api.tools:stop() end
+    if api.assist then api.assist:stop() end
     if api.lockOn then api.lockOn:stop() end; if api.stream then api.stream:stop() end; api.freeCam.stop(); api.alive=false; state:save(); ctx:destroy(); translator:stop(); world:stop(); esp:stop(); registry:stop()
     if env.CalamityObsidian==api then env.CalamityObsidian=nil end
 end
@@ -3410,6 +3733,12 @@ ui:toggle(typography,'Имена / ники','names',true)
 ui:toggle(typography,'Расстояние','distances',true)
 ui:toggle(typography,'Уровень игрока','levels',true)
 ui:toggle(typography,'HP: текущее / максимум','health',true)
+ui:toggle(typography,'Полоса здоровья','healthBar',true)
+ui:slider(main,'Частота обновления ESP, Гц','espHz',10,60,5)
+local categoryColors=ui:section(p,'ЦВЕТА КАТЕГОРИЙ · ПУСТО = ОБЩИЙ ЦВЕТ')
+for _,spec in ipairs({{'Игроки','players'},{'Предметы','items'},{'Квестовые NPC','quest'},{'Нейтральные NPC','npc'},{'Агро NPC','hostile'},{'Боссы','bosses'},{'Проклятия','curses'},{'Зоны','zones'},{'Святилища','shrines'},{'Входы к боссам','bossGates'}}) do
+    ui:input(categoryColors,spec[1],'espColor_'..spec[2],function(v) if v=='' then return '' end return color(v) end)
+end
 ui:dropdown(typography,'Шрифт','font',{'Code','Gotham','Arial','SourceSansBold'})
 ui:slider(typography,'Размер шрифта','fontSize',10,30,1)
 ui:toggle(typography,'Цвет текста = ESP','syncColor',true)
@@ -3500,6 +3829,7 @@ local function refreshList()
 end
 ui:button(listing,'Обновить список',refreshList)
 ui:button(listing,'Повторить поиск в Workspace',function() registry:scan(); message('Поиск запущен') end)
+api.assist=import('Assist').new(api)
 api.tools=import('Tools').new(api)
 p=ctx:tab('Настройки')
 local guiSettings=ui:section(p,'ОКНО И ПРОФИЛЬ')
