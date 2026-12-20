@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.6.5 / generated from src/*.luau
+-- Calamity Obsidian 1.6.6 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -9,7 +9,7 @@ State.defaults = {
     players=true, farPlayers=true, npc=false, items=false, quest=false, bosses=false, hostile=false, curses=false, zones=false, shrines=false, bossGates=false,
     fill=0.65, names=true, distances=true, fovEnabled=false, fov=80,
     extendedRender=false,streamCam=false,streamRange=800,streamDirs=4,streamAhead=400,streamMs=1500,streamTimeout=2,bind_extendedRender='-',bind_streamCam='-',
-    lockOn=false,lockPlayers=true,lockMobs=true,lockRange=120,lockSmooth=14,bind_lockOn='-',
+    lockOn=false,lockPlayers=true,lockMobs=true,lockRange=120,lockSmooth=14,lockHeight=3,bind_lockOn='-',
     lockSwitch=true,lockSwitchPixels=70,lockSwitchMs=450,
     freeCam=false,bind_freeCam='-',flySpeed=50,fullbright=false,lightLevel=215, serverRegion='Все', fog='Game', fogStart=0, fogEnd=1000, translate=false, online=false,
     hotkey='RightShift', tab='ESP', width=800, height=560, x=100, y=80,
@@ -23,7 +23,7 @@ State.defaults = {
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     autoDefend=false,defenseMode='Parry',defenseFallback='Block',defenseCritical='Parry',dodgeDirection='Back',
     autoCounter=false,counterRange=12,counterLead=140,autoClash=false,autoVeilChant=false,chantDelay=120,
-    autoHeal=false,autoRCT=false,healBelow=50,healUntil=90,rctEnergy=20,healItems=false,stopBleeding=false,autoBandages=false,bandageStock=3,
+    autoHeal=false,autoRCT=false,healBelow=50,healUntil=90,rctEnergy=20,autoBandages=false,bandageStock=3,
     bestGear=false,gearStat='Strength',bankItems='',autoBank=false,bankFree=3,bankKeep=0,staffNotify=false,
     bind_autoDefend='—',bind_autoCounter='—',bind_autoClash='—',bind_autoVeilChant='—',bind_autoHeal='—',
     bind_lootRadar='—',bind_attackWarn='—',bind_autoParry='—',bind_buildView='—',
@@ -61,6 +61,7 @@ function State.new()
         end
         if k=='lockRange' then assert(v>=10 and v<=250) end
         if k=='lockSmooth' then assert(v>=2 and v<=25) end
+        if k=='lockHeight' then assert(v>=0 and v<=12) end
         if k=='lockSwitchPixels' then assert(v>=20 and v<=200) end
         if k=='lockSwitchMs' then assert(v>=150 and v<=1200) end
         if k=='streamRange' then assert(v>=200 and v<=2000) end
@@ -343,7 +344,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.5',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.6',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2936,6 +2937,7 @@ function Tools.new(api)
     local combat=Combat.new(api,ui,ready,release,function() return down end,flash)
     self.combat=combat
     self.metrics.resumed=0
+    local counterUntil=0
     local function predict(now,root)
         if down and (now>=releaseAt or not root or not ready()) then release() end
         local best,attacker,unknown,pressTime,pressActor,pressIndex,signalTime,signalActor
@@ -2994,11 +2996,22 @@ function Tools.new(api)
             warning.TextColor3=best and Color3.fromHex('E47777') or Color3.fromHex('C49A58')
             warning.Text=best and string.format('УДАР   %.0f мс   /   %s',best,attacker.name) or (signalTime and string.format('СИГНАЛ · %.0f мс / %s',signalTime,signalActor.name) or 'Возможная атака · '..unknown.name)
         end
-        if counterTime and api.assist and ready() and not ctx.window.Visible and not down and api.assist:counter(counterActor.id,counterDistance,counterTime) then
-            counterActor.fired[counterIndex]=true; return
+        if now<counterUntil or not pressTime then return end
+        local melee=counterActor==pressActor and counterIndex==pressIndex
+        local fallback=false
+        if melee and ready() and not ctx.window.Visible and not down and not input:IsKeyDown(Enum.KeyCode.F) then
+            if api.assist:counterReady() then
+                if counterTime>s:get('counterLead') then return end
+                if api.assist:counter(counterActor.id,counterDistance,counterTime) then
+                    counterActor.fired[counterIndex]=true
+                    counterUntil=now+counterTime/1000+.08
+                    return
+                end
+            end
+            fallback=true
         end
-        if pressTime and pressTime<=math.max(8,s:get('leadMs')+8+combat:early()+combat:lead(pressActor.id)) and (s:get('autoParry') or s:get('autoDefend')) and capable and ready() then
-            local mode=api.assist and api.assist:mode(pressActor.id) or 'Parry'
+        if pressTime<=math.max(8,s:get('leadMs')+8+combat:early()+combat:lead(pressActor.id)) and (fallback or s:get('autoParry') or s:get('autoDefend')) and capable and ready() then
+            local mode=fallback and 'Parry' or (api.assist and api.assist:mode(pressActor.id) or 'Parry')
             if s:get('autoDefend') and ctx.window.Visible then return end
             if mode=='Ignore' or mode=='None' then pressActor.fired[pressIndex]=true; return end
             if mode=='Dodge' then
@@ -3308,6 +3321,7 @@ function LockOn.new(api,ui,page)
     ui:toggle(section,'Мобы и боссы','lockMobs')
     ui:slider(section,'Радиус, studs','lockRange',10,250,5)
     ui:slider(section,'Плавность наведения','lockSmooth',2,25,1)
+    ui:slider(section,'Подъём камеры, studs','lockHeight',0,12,.5)
     ui:toggle(section,'Смена цели движением мыши','lockSwitch')
     ui:slider(section,'Порог движения, px','lockSwitchPixels',20,200,5)
     ui:slider(section,'Пауза смены, мс','lockSwitchMs',150,1200,50)
@@ -3424,6 +3438,12 @@ function LockOn.new(api,ui,page)
     ctx:connect(input.WindowFocusReleased,function() focused=false end)
     ctx:connect(input.WindowFocused,function() focused=true end)
     ctx:connect(me.CharacterRemoving,function() release() end)
+    local shifted,output,base
+    local function restore()
+        if shifted and shifted==workspace.CurrentCamera and shifted.CFrame==output then shifted.CFrame=base end
+        shifted=nil
+    end
+    run:BindToRenderStep(binding..'Base',Enum.RenderPriority.Camera.Value-1,restore)
     local function step(dt)
         if not state:get('lockOn') then return end
         local origin,cam=root(),workspace.CurrentCamera
@@ -3449,9 +3469,18 @@ function LockOn.new(api,ui,page)
         end
         lostAt=nil
         if cam.CameraType==Enum.CameraType.Scriptable or (point-cam.CFrame.Position).Magnitude<.1 then return end
-        local goal=CFrame.lookAt(cam.CFrame.Position,point)
+        local pos=cam.CFrame.Position
+        local height=state:get('lockHeight')
+        if height>0 then
+            local ceiling=workspace:Raycast(pos,Vector3.new(0,height,0),ray)
+            pos+=Vector3.new(0,ceiling and math.max(0,ceiling.Distance-.3) or height,0)
+        end
+        if (point-pos).Magnitude<.1 then return end
+        local goal=CFrame.lookAt(pos,point)
         local alpha=1-math.exp(-state:get('lockSmooth')*math.min(dt,.1))
-        cam.CFrame=cam.CFrame:Lerp(goal,alpha)
+        base=cam.CFrame
+        cam.CFrame=CFrame.new(pos)*base.Rotation:Lerp(goal.Rotation,alpha)
+        shifted=cam; output=cam.CFrame
         marker.Text=string.format('LOCK · %s · %.0f',name,distance)
         marker.Visible=true
     end
@@ -3461,6 +3490,8 @@ function LockOn.new(api,ui,page)
     end)
     function self:stop()
         run:UnbindFromRenderStep(binding)
+        run:UnbindFromRenderStep(binding..'Base')
+        restore()
         clear()
     end
     status.Text='Привязка выключена'
@@ -3594,7 +3625,6 @@ function Assist.new(api)
     ui:toggle(heal,'Автолечение','autoHeal'); ui:hotkey(heal,'Клавиша автолечения','bind_autoHeal')
     ui:slider(heal,'Лечить ниже HP %','healBelow',5,95,5); ui:slider(heal,'Лечить до HP %','healUntil',10,100,5)
     ui:toggle(heal,'Reversed Cursed Technique','autoRCT'); ui:slider(heal,'Остаток энергии %','rctEnergy',0,90,5)
-    ui:toggle(heal,'Предметы вне боя','healItems'); ui:toggle(heal,'Остановить кровотечение','stopBleeding')
     local info=ui:label(heal,'',12); info.TextWrapped=true; info.Size=UDim2.new(1,0,0,44)
     p=ctx:tab('Инвентарь'); local gear=ui:section(p,'ЭКИПИРОВКА')
     ui:toggle(gear,'Подбирать лучшую экипировку','bestGear'); ui:dropdown(gear,'Основная характеристика','gearStat',{'Strength','Defense','Agility','Intelligence','Output','Barrier','Reserves'})
@@ -3643,12 +3673,14 @@ function Assist.new(api)
             for i=1,n do if (v[i] or '')~=(modified[i] or '') then return false end end; return true
         end
         staging=true; lastStage[name]=os.clock()
+        
         task.spawn(function()
             local success,result=pcall(remote.InvokeServer,remote,modified,barIndex==2 and 2 or nil)
             if success and result==true then
                 local limit=os.clock()+1.5
                 repeat task.wait(.03) until findTool(name) or os.clock()>=limit or not self.alive
-                if self.alive and (not expires or os.clock()<expires) and sameBar() then self:skill(name); task.wait(.65) end
+                local valid=name~='Counter Kick' -- Only the scheduler may cast a staged counter.
+                if self.alive and sameBar() then if valid and (not expires or os.clock()<expires) then self:skill(name) end; task.wait(.65) end
                 if sameBar() then local restored,accepted=pcall(remote.InvokeServer,remote,original,barIndex==2 and 2 or nil); if not restored or accepted~=true then status('Не удалось восстановить хотбар · проверь вручную') end end
             end
             staging=false
@@ -3686,6 +3718,9 @@ function Assist.new(api)
         if mode=='Dodge' and (cooling('DashCooldown')==true or os.clock()-(self.lastDodge or -100)<.6) then return s:get('defenseFallback') end
         if mode=='Parry' and cooling('ParryCooldown')==true then return s:get('defenseFallback') end
         return mode
+    end
+    function self:counterReady()
+        return cooling('CounterKickCooldown')==false and os.clock()-(self.lastSkill['Counter Kick'] or -100)>=.8
     end
     function self:isMelee(id) return Assets.melee[id]==true end
     function self:counter(id,dist,left)
@@ -3754,8 +3789,6 @@ function Assist.new(api)
         if now-lastInventory<1.5 or busy then return end; lastInventory=now
         if not supported or not allowed() then return end
         local bag=counts()
-        if s:get('stopBleeding') and (tonumber(ch:GetAttribute('Bleeding')) or 0)>0 and (bag.bandage or 0)>0 then request('UseItem','bandage'); return end
-        if s:get('autoHeal') and s:get('healItems') and hp<s:get('healBelow') and ch:GetAttribute('state')=='neutral' and not ch:GetAttribute('busy') and not rct and (bag.bandage or 0)>0 then request('UseItem','bandage'); return end
         if s:get('autoBandages') and (bag.bandage or 0)<s:get('bandageStock') and (bag.herbs or 0)>=4 and (tonumber(me:GetAttribute('Yen')) or 0)>=50 then request('Crafting','make','bandage',1); return end
         if #queue>0 then local q=table.remove(queue,1); local amount=q[1]=='put' and math.max(0,(bag[q[2]] or 0)-s:get('bankKeep')) or 1; if amount>0 then request('Bank',q[1],q[2],amount) end; return end
         if s:get('autoBank') and items then local used=0; for id,n in pairs(bag) do local d=type(n)=='number' and n>0 and item(id); if d then used+=math.ceil(n/math.max(1,tonumber(d.Stack) or 1)) end end
@@ -3873,7 +3906,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.5'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.6'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
