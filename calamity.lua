@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.6.10 / generated from src/*.luau
+-- Calamity Obsidian 1.6.11 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -345,7 +345,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.10',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.11',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2683,7 +2683,7 @@ function Tools.report(t,base)
     return table.concat(lines,'\n')
 end
 local Combat=import('Combat')
-local binds={{'autoBlackFlash','Auto Black Flash'},{'autoDefend','Защита'},{'autoCounter','Counter Kick'},{'autoClash','Auto clash'},{'autoVeilChant','Auto veil chant'},{'autoHeal','Автолечение'},{'lockOn','Lock-on'},{'extendedRender','Extended Render'},{'streamCam','FreeCam Streaming'},{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
+local binds={{'autoBlackFlash','Auto Black Flash'},{'autoClash','Auto clash'},{'autoVeilChant','Auto veil chant'},{'autoHeal','Автолечение'},{'lockOn','Lock-on'},{'extendedRender','Extended Render'},{'streamCam','FreeCam Streaming'},{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
 Tools.binds=binds
 function Tools.new(api)
     local ctx,s,registry=api.window,api.state,api.registry
@@ -2935,7 +2935,7 @@ function Tools.new(api)
         ownHum=nil
     end
     local function scan(root,h)
-        if not root or not (s:get('autoParry') or s:get('autoDefend') or s:get('autoCounter') or s:get('attackWarn') or s:get('captureHits')) then disconnect();return end
+        if not root or not (s:get('autoParry') or s:get('attackWarn') or s:get('captureHits')) then disconnect();return end
         if h~=ownHum then
             disconnect();ownHum=h;lastHp=h.Health
             healthConn=h.HealthChanged:Connect(capture)
@@ -2998,11 +2998,9 @@ function Tools.new(api)
     local combat=Combat.new(api,ui,ready,release,function() return down end,flash)
     self.combat=combat
     self.metrics.resumed=0
-    local counterUntil=0
     local function predict(now,root)
         if down and (now>=releaseAt or not root or not ready()) then release() end
         local best,attacker,unknown,pressTime,pressActor,pressIndex,signalTime,signalActor
-        local counterTime,counterActor,counterIndex,counterDistance
         for track,v in pairs(active) do
             if not track.IsPlaying or track.Looped or not v.o.Parent or not target(v.o) then
                 active[track]=nil
@@ -3039,7 +3037,6 @@ function Tools.new(api)
                                 else
                                     if not best or left<best then best=left;attacker=v end
                                     if not v.fired[index] and not self:inParty(playerTargets[v.o] and playerTargets[v.o].player) and (not pressTime or left<pressTime) then pressTime=left;pressActor=v;pressIndex=index end
-                                    if s:get('autoCounter') and api.assist and api.assist:isMelee(v.id) and distance<=s:get('counterRange') and not v.fired[index] and not self:inParty(playerTargets[v.o] and playerTargets[v.o].player) and (not counterTime or left<counterTime) then counterTime=left;counterActor=v;counterIndex=index;counterDistance=distance end
                                 end
                             end
                         end
@@ -3057,28 +3054,7 @@ function Tools.new(api)
             warning.TextColor3=best and Color3.fromHex('E47777') or Color3.fromHex('C49A58')
             warning.Text=best and string.format('УДАР   %.0f мс   /   %s',best,attacker.name) or (signalTime and string.format('СИГНАЛ · %.0f мс / %s',signalTime,signalActor.name) or 'Возможная атака · '..unknown.name)
         end
-        if now<counterUntil or not pressTime then return end
-        local melee=counterActor==pressActor and counterIndex==pressIndex
-        local fallback=false
-        if melee and ready() and not ctx.window.Visible and not down and not input:IsKeyDown(Enum.KeyCode.F) then
-            if api.assist:counterReady() then
-                if counterTime>s:get('counterLead') then return end
-                if api.assist:counter(counterActor.id,counterDistance,counterTime) then
-                    counterActor.fired[counterIndex]=true
-                    counterUntil=now+counterTime/1000+.08
-                    return
-                end
-            elseif counterTime<=s:get('counterLead') then api.assist:prepareCounter() end
-            fallback=true
-        end
-        if pressTime<=math.max(8,s:get('leadMs')+8+combat:early()+combat:lead(pressActor.id)) and (fallback or s:get('autoParry') or s:get('autoDefend')) and capable and ready() then
-            local mode=(fallback or s:get('autoParry')) and 'Parry' or (api.assist and api.assist:mode(pressActor.id) or 'Parry')
-            if not fallback and not s:get('autoParry') and ctx.window.Visible then return end
-            if mode=='Ignore' or mode=='None' then pressActor.fired[pressIndex]=true; return end
-            if mode=='Dodge' then
-                if not down and api.assist:dodge() then pressActor.fired[pressIndex]=true end
-                return
-            end
+        if pressTime and pressTime<=math.max(8,s:get('leadMs')+8+combat:early()+combat:lead(pressActor.id)) and s:get('autoParry') and capable and ready() then
             local chain=s:get('adaptiveM1') and combat:isSwing(pressActor.id) and combat:isSwing(self.metrics.lastId) and pressTime<=75 and now-lastPress>.12
             if down and chain and now>=releaseAt-.08 then release();return end
             if not down and now-lastUp>=.016 and now-lastPress>.12 and not input:IsKeyDown(Enum.KeyCode.F) then
@@ -3086,7 +3062,7 @@ function Tools.new(api)
                 local ok,result=pcall(sendDown,0x46)
                 if ok and result~=false then
                     if playerTargets[pressActor.o] then pv.press+=1 end
-                    if mode=='Parry' then combat:trackPress(pressActor.id,pressTime); combat:arm() end; self.metrics.presses+=1; self.metrics.lastId=pressActor.id; self.metrics.lastTime=pressTime; self.recorder:parry('press',pressActor.id,pressTime); down=true;lastPress=now;releaseAt=now+Tools.holdDuration(mode=='Block' and math.max(s:get('holdMs'),280) or s:get('holdMs'),pressTime,mode=='Block' or s:get('holdThroughHit'))/1000
+                    combat:trackPress(pressActor.id,pressTime); combat:arm(); self.metrics.presses+=1; self.metrics.lastId=pressActor.id; self.metrics.lastTime=pressTime; self.recorder:parry('press',pressActor.id,pressTime); down=true;lastPress=now;releaseAt=now+Tools.holdDuration(s:get('holdMs'),pressTime,s:get('holdThroughHit'))/1000
                 else capable=false;flash('Ошибка ввода F') end
             end
         end
@@ -3104,8 +3080,8 @@ function Tools.new(api)
             table.clear(active)
             refresh()
         end
-        if k=='autoParry' or k=='autoDefend' then
-            if not s:get('autoParry') and not s:get('autoDefend') then release() end
+        if k=='autoParry' then
+            if not s:get('autoParry') then release() end
             if s:get(k) and not capable then flash('Нет keypress / keyrelease') end
         end
         if k=='captureHits' and s:get(k) then candidates={};sample.Text='Ожидание одиночного удара' end
@@ -3643,7 +3619,6 @@ return {melee=melee,critical=critical}
 
 end
 modules['Assist'] = function()
-local Assets=import('DefenseAssets')
 local Assist={}
 function Assist.healthWanted(active,hp,energy,efficiency,low,high,reserve)
     if energy<=reserve then return false end
@@ -3670,15 +3645,7 @@ function Assist.new(api)
         status(msg); ctx.notice=msg; ctx.noticeUntil=os.clock()+8
         pcall(function() game:GetService('StarterGui'):SetCore('SendNotification',{Title='CALAMITY / OBSIDIAN',Text=msg,Duration=7}) end)
     end
-    local p=ctx:tab('Защита'); local d=ui:section(p,'ЗАЩИТА')
-    ui:toggle(d,'Автоматическая защита','autoDefend'); ui:hotkey(d,'Клавиша защиты','bind_autoDefend')
-    ui:dropdown(d,'Основной режим','defenseMode',{'Parry','Block','Dodge'})
-    ui:dropdown(d,'Если недоступен','defenseFallback',{'None','Block','Dodge','Parry'})
-    ui:dropdown(d,'Критические атаки','defenseCritical',{'Parry','Block','Dodge','Ignore'})
-    ui:dropdown(d,'Направление уклонения','dodgeDirection',{'Back','Left','Right','Forward'})
-    local c=ui:section(p,'COUNTER KICK · БЛИЖНИЕ АТАКИ')
-    ui:toggle(c,'Использовать Counter Kick','autoCounter'); ui:hotkey(c,'Клавиша Counter Kick','bind_autoCounter')
-    ui:slider(c,'Радиус, studs','counterRange',4,18,1); ui:slider(c,'Опережение, мс','counterLead',20,350,5)
+    local p=ctx:tab('Инвентарь'); 
     local chant=ui:section(p,'CLASH / VEIL')
     ui:toggle(chant,'Auto clash','autoClash'); ui:hotkey(chant,'Клавиша clash','bind_autoClash')
     ui:toggle(chant,'Auto veil chant','autoVeilChant'); ui:hotkey(chant,'Клавиша veil','bind_autoVeilChant'); ui:slider(chant,'Задержка клавиши, мс','chantDelay',80,500,10)
@@ -3687,7 +3654,7 @@ function Assist.new(api)
     ui:slider(heal,'Лечить ниже HP %','healBelow',5,95,5); ui:slider(heal,'Лечить до HP %','healUntil',10,100,5)
     ui:toggle(heal,'Reversed Cursed Technique','autoRCT'); ui:slider(heal,'Остаток энергии %','rctEnergy',0,90,5)
     local info=ui:label(heal,'',12); info.TextWrapped=true; info.Size=UDim2.new(1,0,0,44)
-    p=ctx:tab('Инвентарь'); local gear=ui:section(p,'ЭКИПИРОВКА')
+    local gear=ui:section(p,'ЭКИПИРОВКА')
     ui:toggle(gear,'Подбирать лучшую экипировку','bestGear'); ui:dropdown(gear,'Основная характеристика','gearStat',{'Strength','Defense','Agility','Intelligence','Output','Barrier','Reserves'})
     local inv=ui:section(p,'БАНК')
     ui:input(inv,'ID предметов через запятую','bankItems'); ui:toggle(inv,'Складывать при заполнении','autoBank'); ui:slider(inv,'Свободных слотов не более','bankFree',0,20,1); ui:slider(inv,'Оставлять каждого','bankKeep',0,100,1)
@@ -3762,36 +3729,6 @@ function Assist.new(api)
         if not allowed() or type(keypress)~='function' or type(keyrelease)~='function' or input:IsKeyDown(key) or self.held[vk] then return false end
         local ok,result=pcall(keypress,vk); if not ok or result==false then return false end
         self.held[vk]=true; task.delay(duration,function() if self.held[vk] then pcall(keyrelease,vk); self.held[vk]=nil end end); return true
-    end
-    local directions={Back={0x53,Enum.KeyCode.S},Left={0x41,Enum.KeyCode.A},Right={0x44,Enum.KeyCode.D},Forward={0x57,Enum.KeyCode.W}}
-    local keys=loadModule(rs:FindFirstChild('Utilities') and rs.Utilities:FindFirstChild('Enums'),'Keybinds')
-    local function virtualKey(key) local name=key and key.Name; if name and #name==1 and name:match('^[A-Z]$') then return name:byte() end end
-    function self:dodge()
-        if not allowed() or os.clock()-(self.lastDodge or -100)<.6 then return false end
-        local k=keys and keys.Dash; local vk=virtualKey(k); if not vk then status('Клавиша Dash не определена'); return false end
-        local d=directions[s:get('dodgeDirection')]; if not d then return false end
-        if not input:IsKeyDown(d[2]) and not tap(d[1],d[2],.16) then return false end
-        local ok=tap(vk,k,.045); if ok then self.lastDodge=os.clock() end; return ok
-    end
-    function self:mode(id)
-        if not s:get('autoDefend') then return 'Parry' end
-        local mode=Assets.critical[id] and s:get('defenseCritical') or s:get('defenseMode')
-        if mode=='Dodge' and (cooling('DashCooldown')==true or os.clock()-(self.lastDodge or -100)<.6) then return s:get('defenseFallback') end
-        if mode=='Parry' and cooling('ParryCooldown')==true then return s:get('defenseFallback') end
-        return mode
-    end
-    function self:counterReady()
-        local ch,h=character()
-        if not h or not allowed() or ch:GetAttribute('busy') or cooling('CounterKickCooldown')~=false or os.clock()-(self.lastSkill['Counter Kick'] or -100)<.8 then return false end
-        local tool=findTool('Counter Kick')
-        return tool~=nil and tool.Parent~=ch
-    end
-    function self:prepareCounter()
-        if not findTool('Counter Kick') and cooling('CounterKickCooldown')==false then stageSkill('Counter Kick') end
-    end
-    function self:isMelee(id) return Assets.melee[id]==true end
-    function self:counter(id,dist,left)
-        return s:get('autoCounter') and Assets.melee[id] and dist and dist<=s:get('counterRange') and left<=s:get('counterLead') and self:skill('Counter Kick',os.clock()+math.max(0,left-20)/1000) or false
     end
     local chantSerial=0
     for _,spec in ipairs({{'ClashChant','autoClash'},{'VeilChant','autoVeilChant'}}) do
@@ -3979,7 +3916,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.10'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.11'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
