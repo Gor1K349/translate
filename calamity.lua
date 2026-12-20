@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.6.11 / generated from src/*.luau
+-- Calamity Obsidian 1.6.12 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -345,7 +345,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.11',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.12',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -3303,6 +3303,9 @@ return Stream
 end
 modules['LockOn'] = function()
 local LockOn={}
+function LockOn.follow(previous,current,goal,speed,dt)
+    return (previous or current):Lerp(goal,1-math.exp(-speed*math.min(dt,.1)))
+end
 -- One switch per deliberate flick. Movement is accumulated for 220 ms,
 -- then rearmed only after a short quiet period and the configured cooldown.
 function LockOn.gesture(g,now,dx,dy,threshold,cooldown)
@@ -3373,7 +3376,9 @@ function LockOn.new(api,ui,page)
     local ray=RaycastParams.new()
     ray.FilterType=Enum.RaycastFilterType.Exclude
     ray.RespectCanCollide=true
+    local rotation,trackedCamera,lift
     local function clear()
+        rotation,trackedCamera,lift=nil,nil,nil
         self.target=nil
         marker.Visible=false
         lostAt=nil
@@ -3477,7 +3482,9 @@ function LockOn.new(api,ui,page)
     ctx:connect(me.CharacterRemoving,function() release() end)
     local shifted,output,base
     local function restore()
-        if shifted and shifted==workspace.CurrentCamera and shifted.CFrame==output then shifted.CFrame=base end
+        if shifted and shifted==workspace.CurrentCamera and (shifted.CFrame.Position-output).Magnitude<.001 then
+            shifted.CFrame=shifted.CFrame+(base-output)
+        end
         shifted=nil
     end
     run:BindToRenderStep(binding..'Base',Enum.RenderPriority.Camera.Value-1,restore)
@@ -3488,7 +3495,7 @@ function LockOn.new(api,ui,page)
         local point,name,distance=inspect(self.target,origin)
         if not point then release('Цель недоступна');return end
         if not focused or ctx.window.Visible or input:GetFocusedTextBox() or guiService.MenuIsOpen then
-            marker.Visible=false; lostAt=nil; table.clear(gesture); return
+            rotation,lift=nil,nil; marker.Visible=false; lostAt=nil; table.clear(gesture); return
         end
         if state:get('lockSwitch') and input.MouseBehavior~=Enum.MouseBehavior.Default then
             local delta=input:GetMouseDelta()
@@ -3498,30 +3505,37 @@ function LockOn.new(api,ui,page)
                 if not point then release('Цель недоступна');return end
             end
         else table.clear(gesture) end
+        if trackedCamera~=cam then trackedCamera,rotation,lift=cam,nil,nil end
         if not visible(cam,self.target,point) then
             marker.Visible=false
             lostAt=lostAt or os.clock()
-            if os.clock()-lostAt>.6 then release('Цель скрылась') end
+            if os.clock()-lostAt>.6 then release('Цель скрылась');return end
+        else
+            lostAt=nil
+        end
+        if cam.CameraType==Enum.CameraType.Scriptable or (point-cam.CFrame.Position).Magnitude<.1 then
+            rotation,lift=nil,nil
+            marker.Visible=false
             return
         end
-        lostAt=nil
-        if cam.CameraType==Enum.CameraType.Scriptable or (point-cam.CFrame.Position).Magnitude<.1 then return end
         local pos=cam.CFrame.Position
         local height=state:get('lockHeight')
         if height>0 then
             local ceiling=workspace:Raycast(pos,Vector3.new(0,height,0),ray)
-            pos+=Vector3.new(0,ceiling and math.max(0,ceiling.Distance-.3) or height,0)
+            height=ceiling and math.max(0,ceiling.Distance-.3) or height
         end
+        lift=math.min(height,(lift or 0)+(height-(lift or 0))*(1-math.exp(-12*dt)))
+        base=cam.CFrame.Position
+        pos+=Vector3.new(0,lift,0)
         if (point-pos).Magnitude<.1 then return end
         local goal=CFrame.lookAt(pos,point)
-        local alpha=1-math.exp(-state:get('lockSmooth')*math.min(dt,.1))
-        base=cam.CFrame
-        cam.CFrame=CFrame.new(pos)*base.Rotation:Lerp(goal.Rotation,alpha)
-        shifted=cam; output=cam.CFrame
+        rotation=LockOn.follow(rotation,cam.CFrame.Rotation,goal.Rotation,state:get('lockSmooth'),dt)
+        cam.CFrame=CFrame.new(pos)*rotation
+        shifted=cam; output=cam.CFrame.Position
         marker.Text=string.format('LOCK · %s · %.0f',name,distance)
         marker.Visible=true
     end
-    run:BindToRenderStep(binding,Enum.RenderPriority.Camera.Value+20,function(dt)
+    run:BindToRenderStep(binding,Enum.RenderPriority.Last.Value-1,function(dt)
         local ok,e=pcall(step,dt)
         if not ok then self.error=tostring(e);release('Ошибка привязки') end
     end)
@@ -3916,7 +3930,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.11'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.12'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
