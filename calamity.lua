@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.6.4 / generated from src/*.luau
+-- Calamity Obsidian 1.6.5 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -6,7 +6,7 @@ local State = {}
 State.defaults = {
     enabled=true, distance=1500, style='Corners', color='#B65353', thickness=2,
     textColor='#E4E4E4', syncColor=true, font='Code', fontSize=14,
-    players=true, npc=false, items=false, quest=false, bosses=false, hostile=false, curses=false, zones=false, shrines=false, bossGates=false,
+    players=true, farPlayers=true, npc=false, items=false, quest=false, bosses=false, hostile=false, curses=false, zones=false, shrines=false, bossGates=false,
     fill=0.65, names=true, distances=true, fovEnabled=false, fov=80,
     extendedRender=false,streamCam=false,streamRange=800,streamDirs=4,streamAhead=400,streamMs=1500,streamTimeout=2,bind_extendedRender='-',bind_streamCam='-',
     lockOn=false,lockPlayers=true,lockMobs=true,lockRange=120,lockSmooth=14,bind_lockOn='-',
@@ -127,7 +127,10 @@ modules['UI'] = function()
 local UI={}
 UI.colors={bg=Color3.fromHex('111111'),secondary=Color3.fromHex('191919'),surface=Color3.fromHex('222222'),elevated=Color3.fromHex('282828'),border=Color3.fromHex('353535'),text=Color3.fromHex('E4E4E4'),muted=Color3.fromHex('929292'),accent=Color3.fromHex('B65353'),hover=Color3.fromHex('C26363')}
 function UI.new(parent,state,context)
-    local c=UI.colors; local self={refreshers={},controls={},byKey={},colors=UI.colors}
+    local c=UI.colors; local self={refreshers={},controls={},byKey={},colors=UI.colors,restColors=setmetatable({},{__mode='k'})}
+    function self:setButtonColor(button,color)
+        self.restColors[button]=color; button.BackgroundColor3=color
+    end
     function self:make(class,props,p)
         local o=Instance.new(class)
         for k,v in pairs(props) do o[k]=v end
@@ -146,17 +149,35 @@ function UI.new(parent,state,context)
         local events=connectionScope or context
         local b=self:make('TextButton',{Text=t,Font=Enum.Font.SourceSans,TextSize=14,TextColor3=c.text,BackgroundColor3=c.surface,AutoButtonColor=false,Size=UDim2.new(1,0,0,30),BorderSizePixel=0,AutoLocalize=false},p)
         self:stroke(b)
-        events:connect(b.MouseEnter,function() if b.Active then b.BackgroundColor3=c.elevated end end)
-        events:connect(b.MouseLeave,function() b.BackgroundColor3=c.surface end)
-        events:connect(b.SelectionGained,function() b.BackgroundColor3=c.elevated end)
-        events:connect(b.SelectionLost,function() b.BackgroundColor3=c.surface end)
+        local function hover() if b.Active then b.BackgroundColor3=self.restColors[b]==c.accent and c.hover or c.elevated end end
+        local function rest() b.BackgroundColor3=self.restColors[b] or c.surface end
+        events:connect(b.MouseEnter,hover)
+        events:connect(b.MouseLeave,rest)
+        events:connect(b.SelectionGained,hover)
+        events:connect(b.SelectionLost,rest)
         events:connect(b.Activated,function() if b.Active then fn() end end)
         return b
     end
     function self:section(p,title)
-        local box=self:make('Frame',{BackgroundTransparency=1,Size=UDim2.new(1,-12,0,0),AutomaticSize=Enum.AutomaticSize.Y},p)
+        local group=self:make('Frame',{BackgroundTransparency=1,Size=UDim2.new(1,-12,0,0),AutomaticSize=Enum.AutomaticSize.Y},p)
+        self:make('UIListLayout',{Padding=UDim.new(0,4),SortOrder=Enum.SortOrder.LayoutOrder},group)
+        local box,open,header
+        open=true
+        header=self:button(group,'',function()
+            open=not open
+            box.Visible=open
+            box.AutomaticSize=open and Enum.AutomaticSize.Y or Enum.AutomaticSize.None
+            box.Size=UDim2.new(1,0,0,0)
+            header.Text=(open and '  v   ' or '  >   ')..title
+            context.tooltip.Visible=false
+            if context.popup then context.popup:Destroy(); context.popup=nil end
+        end)
+        header.Text='  v   '..title
+        header.TextXAlignment=Enum.TextXAlignment.Left
+        header.LayoutOrder=0
+        header.TextSize=13
+        box=self:make('Frame',{BackgroundTransparency=1,Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,LayoutOrder=1,ClipsDescendants=true},group)
         self:make('UIListLayout',{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder},box)
-        local h=self:label(box,title,15); h.TextColor3=c.muted
         return box
     end
     function self:row(p,title)
@@ -173,8 +194,8 @@ function UI.new(parent,state,context)
         local r,right=self:row(p,title)
         local b=self:button(right,'',function() state:set(key,not state:get(key)) end)
         b.Size=UDim2.fromOffset(checkbox and 28 or 80,26); b.Position=UDim2.new(1,-b.Size.X.Offset,0,4)
-        self:bind(key,function() b.Text=state:get(key) and (checkbox and '✓' or 'ВКЛ') or (checkbox and '' or 'ВЫКЛ'); b.BackgroundColor3=state:get(key) and c.accent or c.surface end)
-        self:tip(r,title); return b
+        self:bind(key,function() b.Text=state:get(key) and (checkbox and '✓' or 'ВКЛ') or (checkbox and '' or 'ВЫКЛ'); self:setButtonColor(b,state:get(key) and c.accent or c.surface) end)
+        return b
     end
     function self:input(p,title,key,validator,live)
         local _,right=self:row(p,title)
@@ -205,7 +226,7 @@ function UI.new(parent,state,context)
         context:connect(track.InputBegan,function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then context.slider={input=i,move=drag}; drag(i) end end)
         context:connect(number.FocusLost,function() local v=tonumber(number.Text); if v then assign(v) end; number.Text=tostring(state:get(key)) end)
         self:bind(key,function() local v=math.clamp(tonumber(state:get(key)) or min,min,max); fill.Size=UDim2.fromScale((v-min)/(max-min),1); if not number:IsFocused() then number.Text=tostring(v) end end)
-        self:tip(r,title..' · ввод числа справа')
+        -- The numeric field is already visible.
     end
     function self:dropdown(p,title,key,options)
         local _,right=self:row(p,title)
@@ -322,7 +343,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.4',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.5',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -344,7 +365,7 @@ function Window.new(state)
         return page
     end
     function ctx:select()
-        for name,page in pairs(pages) do page.Visible=name==state:get('tab'); nav[name].BackgroundColor3=page.Visible and c.accent or c.surface end
+        ctx.tooltip.Visible=false; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end; for name,page in pairs(pages) do page.Visible=name==state:get('tab'); ui:setButtonColor(nav[name],page.Visible and c.accent or c.surface) end
     end
     function ctx:layout()
         local view=ctx.viewport(); local factor=math.min(1,view.X/660,view.Y/440)
@@ -861,6 +882,15 @@ return Registry
 end
 modules['ESP'] = function()
 local ESP={}
+function ESP.playerRoot(character)
+    if not character or not character.Parent then return nil end
+    local root=character:FindFirstChild('HumanoidRootPart')
+    if not root then
+        local h=character:FindFirstChildOfClass('Humanoid')
+        root=(h and h.RootPart) or character.PrimaryPart
+    end
+    return root and root:IsA('BasePart') and root:IsDescendantOf(character) and root or nil
+end
 local corners={}
 for x=-1,1,2 do for y=-1,1,2 do for z=-1,1,2 do corners[#corners+1]=Vector3.new(x,y,z) end end end
 function ESP.healthText(current,maximum)
@@ -929,9 +959,19 @@ function ESP.new(state,ctx,registry,selection)
         if previous.w~=w or previous.h~=h then line.Size=UDim2.fromOffset(w,h); previous.w=w; previous.h=h end
     end
     local frameNumber=0
+    local distant={}
+    local function sampleFar(player,now)
+        local value=player:GetAttribute('PartyPos')
+        local party=player:GetAttribute('Party')
+        if not party or typeof(value)~='Vector3' or value.X~=value.X or value.Y~=value.Y or value.Z~=value.Z or value.Magnitude>1e7 then distant[player]=nil; return nil end
+        local prior=distant[player]
+        if not prior or prior.pos~=value or prior.party~=party then prior={pos=value,seen=now,party=party}; distant[player]=prior end
+        return prior.pos,now-prior.seen
+    end
     local function draw(o,target,camera,origin,viewport,maxDistance,values)
         if not values.enabled or not values[target.category] then if self.entries[o] then remove(o) end; return end
         if not selection:allows(target) then return end
+        if target.category=='players' and not ESP.playerRoot(o) then return end
         local cf,size=registry:bounds(o); if not cf then return end
         local distance=(cf.Position-origin).Magnitude
         if distance>maxDistance then return end
@@ -983,6 +1023,34 @@ function ESP.new(state,ctx,registry,selection)
         end
         self.visible+=1
     end
+    local function drawFar(player,pos,age,camera,origin,viewport,maxDistance)
+        if not selection:allows({selectionKey=selection:key(player,player),category='players'}) then return end
+        local distance=(pos-origin).Magnitude
+        if distance>maxDistance then return end
+        local screen=camera:WorldToViewportPoint(pos)
+        if screen.Z<=0.05 or screen.X<0 or screen.Y<0 or screen.X>viewport.X or screen.Y>viewport.Y then return end
+        local e=entry(player)
+        applyStyle(player,e,true,'players')
+        e.seen=frameNumber
+        local x,y=math.floor(screen.X+.5)-4,math.floor(screen.Y+.5)-4
+        if e.x~=x or e.y~=y then e.frame.Position=UDim2.fromOffset(x,y); e.x=x;e.y=y end
+        if e.w~=8 or e.h~=8 then e.frame.Size=UDim2.fromOffset(8,8);e.w=8;e.h=8 end
+        if e.lastW~=8 or e.lastH~=8 then
+            local t=math.min(2,style.thickness)
+            rect(e,1,0,0,8,t);rect(e,2,0,8-t,8,t)
+            rect(e,3,0,0,t,8);rect(e,4,8-t,0,t,8)
+            for i=5,8 do e.lines[i].Visible=false end
+            for i=1,4 do e.lines[i].Visible=true end
+            e.lastW=8;e.lastH=8
+        end
+        e.bar.Visible=false
+        local text=(style.names and player.DisplayName..' (@'..player.Name..')\n' or '')..(style.distances and string.format('[ ~%.0f studs ]\n',distance) or '')..(age>20 and 'Последняя позиция' or 'PartyPos · приблизительно')
+        if e.text~=text then e.label.Text=text;e.text=text end
+        local height=math.max(40,(1+(style.names and 1 or 0)+(style.distances and 1 or 0))*(style.fontSize+3))
+        if e.height~=height then e.label.Size=UDim2.new(1,160,0,height);e.height=height end
+        if not e.shown then e.frame.Visible=true;e.shown=true end
+        self.visible+=1
+    end
     ctx:connect(game:GetService('RunService').RenderStepped,function(dt)
         self.elapsed+=dt; local interval=1/state:get('espHz'); if self.elapsed<interval then return end; self.elapsed%=interval
         local camera=workspace.CurrentCamera; if not camera then return end
@@ -998,8 +1066,22 @@ function ESP.new(state,ctx,registry,selection)
                 if not ok then self.errors+=1; self.lastError=tostring(message); if self.entries[object] then self.entries[object].seen=nil; hide(self.entries[object]) end end
             end
         end end
+        -- Replicated party coordinates are coarse markers, not combat targets.
+        for _,p in ipairs(players:GetPlayers()) do
+            if p~=players.LocalPlayer then
+                local pos,age=sampleFar(p,started)
+                if pos and values.enabled and values.players and values.farPlayers and not ESP.playerRoot(p.Character) then
+                    local ok,message=pcall(drawFar,p,pos,age,camera,origin,viewport,maxDistance)
+                    if not ok then self.errors+=1;self.lastError=tostring(message) end
+                end
+            end
+        end
+        for p in pairs(distant) do if p.Parent~=players then distant[p]=nil end end
         for object,e in pairs(self.entries) do
-            if not object.Parent or not registry.targets[object] or (values.enabled and not values[registry.targets[object].category]) then remove(object)
+            if object:IsA('Player') then
+                if not values.enabled or not values.players or not values.farPlayers or object.Parent~=players then remove(object)
+                elseif e.seen~=frameNumber then hide(e) end
+            elseif not object.Parent or not registry.targets[object] or (values.enabled and not values[registry.targets[object].category]) then remove(object)
             elseif e.seen~=frameNumber then hide(e) end
         end
         local elapsed=os.clock()-started
@@ -1816,6 +1898,12 @@ local data={
     ['96309154337605']={200}, -- ReplicatedStorage.Models.TenShadows.Rabbit.Anims.Kick
     ['122816426994403']={1120}, -- ReplicatedStorage.Models.TenShadows.Nue.Anims.Dive
     ['135819443788604']={400}, -- ReplicatedStorage.Models.TenShadows.DivineDogWhite.Anims.Bite
+    -- Build 1324: actual recording 1797783551 and live KeyframeSequence markers.
+    ['117130273344805']={500}, -- Mantis.Slash; isolated HP loss at 537 ms
+    ['111670069922598']={360,760,1180}, -- Mantis.Combo
+    ['119988279398477']={720}, -- Mantis.Lunge; isolated HP loss at 750 ms
+    ['136115627456617']={780}, -- Mantis.Reap
+    ['80059071345192']={480}, -- Rat.Bite; live marker
 }
 return data
 
@@ -1845,6 +1933,7 @@ local data={
     ['77951591304368']={400}, -- ReplicatedStorage.Models.TenShadows.Toad.Anims.Spit
     ['89780506142823']={240,480}, -- ReplicatedStorage.Models.TenShadows.Toad.Anims.Grab
     ['72335489310804']={360,960,1260}, -- ReplicatedStorage.Models.Curses.Serpent.Anims.Coil
+    ['80170951145591']={400,1350}, -- Mantis.Hurl: Grab/Throw, build 1324; parryability unverified
 }
 return data
 
@@ -2814,10 +2903,11 @@ function Tools.new(api)
                         end
                     end
                     if hum then attach(hum:FindFirstChildOfClass('Animator')) end
-                    if t.category=='curses' then
+                    if t.category=='curses' or t.category=='bosses' then
                         local beast=o:FindFirstChild('Beast') or o
-                        local controller=beast:FindFirstChildWhichIsA('AnimationController',true)
-                        if controller then attach(controller:FindFirstChildOfClass('Animator')) end
+                        for _,child in ipairs(beast:GetDescendants()) do
+                            if child:IsA('AnimationController') then attach(child:FindFirstChildOfClass('Animator')) end
+                        end
                     end
                 end
             end
@@ -3446,6 +3536,17 @@ critical['81118066680964']=true
 critical['115817949566917']=true
 melee['75398465664293']=true
 critical['75398465664293']=true
+-- Contact attacks with explicit impact markers, verified on build 1324.
+for _,id in ipairs({
+    '123273141313804','77073120802806','113219861686838','121507358005351','76853936056137', -- Mahoraga boss
+    '124266843606231','99880351401811','111246535512635', -- Mahoraga summon
+    '135198146086115','76088161360647','80158729694011', -- FlyHead / Serpent (no Spit)
+    '74769367821449','106802717844798','118900049975677', -- Spider (no spray/web)
+    '96976454821893','93560530128633','131402032639334', -- Centipede
+    '117130273344805','111670069922598','119988279398477','136115627456617', -- Mantis
+    '80059071345192', -- Rat
+    '87354563021450','72773342431545', -- Tanto contact skills observed on Toji
+}) do melee[id]=true end
 return {melee=melee,critical=critical}
 
 end
@@ -3772,7 +3873,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.4'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.5'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
@@ -3803,6 +3904,7 @@ ui:slider(main,'Прозрачность заливки','fill',0,1,0.05)
 local note=ui:label(main,'Highlight: толщина контура задаётся движком.',12); note.TextColor3=ui.colors.muted
 local categories=ui:section(p,'КАТЕГОРИИ')
 for _,spec in ipairs({{'Игроки','players'},{'Предметы / ресурсы','items'},{'Квестовые NPC (привязки)','quest'},{'Нейтральные NPC','npc'},{'Агро NPC (KaisenAggro > 0)','hostile'},{'Боссы','bosses'},{'Проклятия / сферы','curses'},{'Места с проклятиями','zones'},{'Святилища','shrines'},{'Входы к боссам','bossGates'}}) do ui:toggle(categories,spec[1],spec[2],true) end
+ui:toggle(categories,'Дальние игроки (PartyPos)','farPlayers',true)
 api.targetPicker=TargetPicker.new(p,state,ctx,registry,selection)
 local typography=ui:section(p,'ПОДПИСИ')
 ui:toggle(typography,'Имена / ники','names',true)
