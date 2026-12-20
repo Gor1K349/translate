@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.6.8 / generated from src/*.luau
+-- Calamity Obsidian 1.6.9 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -345,7 +345,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.8',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.9',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2737,12 +2737,16 @@ function Tools.new(api)
         local held
         local function cancel() held=nil end
         local function safe()
-            return self.alive and s:get('autoBlackFlash') and focused and not ctx.window.Visible and not ctx.captureKey and not input:GetFocusedTextBox() and not game.GuiService.MenuIsOpen and not me:GetAttribute('InMenu') and not me:GetAttribute('InDialogue') and not s:get('freeCam')
+            return self.alive and s:get('autoBlackFlash') and focused and not ctx.captureKey and not input:GetFocusedTextBox() and not game.GuiService.MenuIsOpen and not me:GetAttribute('InMenu') and not me:GetAttribute('InDialogue') and not s:get('freeCam')
         end
         local left=Enum.UserInputType.MouseButton1
         ctx:connect(input.InputBegan,function(i,used)
             if used or i.UserInputType~=left or held or not safe() or not owned() or type(mouse1release)~='function' then return end
             local ms=targetMs()
+            if ctx.window.Visible then
+                local p,a,b=i.Position,ctx.window.AbsolutePosition,ctx.window.AbsoluteSize
+                if p.X>=a.X and p.Y>=a.Y and p.X<a.X+b.X and p.Y<a.Y+b.Y then return end
+            end
             if ms and me.Character then held={start=os.clock(),ms=ms,ch=me.Character} end
         end)
         ctx:connect(input.InputEnded,function(i) if i.UserInputType==left then cancel() end end)
@@ -3969,7 +3973,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.8'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.9'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
