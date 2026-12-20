@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.6.6 / generated from src/*.luau
+-- Calamity Obsidian 1.6.7 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -21,7 +21,7 @@ State.defaults = {
     attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,partyCheck=true,fightPlayers=false,fightRange=18,
     pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageRange=350,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
-    autoDefend=false,defenseMode='Parry',defenseFallback='Block',defenseCritical='Parry',dodgeDirection='Back',
+    autoBlackFlash=false,bind_autoBlackFlash='—',flashOffset=0,autoDefend=false,defenseMode='Parry',defenseFallback='Block',defenseCritical='Parry',dodgeDirection='Back',
     autoCounter=false,counterRange=12,counterLead=140,autoClash=false,autoVeilChant=false,chantDelay=120,
     autoHeal=false,autoRCT=false,healBelow=50,healUntil=90,rctEnergy=20,autoBandages=false,bandageStock=3,
     bestGear=false,gearStat='Strength',bankItems='',autoBank=false,bankFree=3,bankKeep=0,staffNotify=false,
@@ -61,6 +61,7 @@ function State.new()
         end
         if k=='lockRange' then assert(v>=10 and v<=250) end
         if k=='lockSmooth' then assert(v>=2 and v<=25) end
+        if k=='flashOffset' then assert(v>=-400 and v<=400) end
         if k=='lockHeight' then assert(v>=0 and v<=12) end
         if k=='lockSwitchPixels' then assert(v>=20 and v<=200) end
         if k=='lockSwitchMs' then assert(v>=150 and v<=1200) end
@@ -344,7 +345,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.6',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.7',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2671,7 +2672,7 @@ function Tools.report(t,base)
     return table.concat(lines,'\n')
 end
 local Combat=import('Combat')
-local binds={{'autoDefend','Защита'},{'autoCounter','Counter Kick'},{'autoClash','Auto clash'},{'autoVeilChant','Auto veil chant'},{'autoHeal','Автолечение'},{'lockOn','Lock-on'},{'extendedRender','Extended Render'},{'streamCam','FreeCam Streaming'},{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
+local binds={{'autoBlackFlash','Auto Black Flash'},{'autoDefend','Защита'},{'autoCounter','Counter Kick'},{'autoClash','Auto clash'},{'autoVeilChant','Auto veil chant'},{'autoHeal','Автолечение'},{'lockOn','Lock-on'},{'extendedRender','Extended Render'},{'streamCam','FreeCam Streaming'},{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
 Tools.binds=binds
 function Tools.new(api)
     local ctx,s,registry=api.window,api.state,api.registry
@@ -2704,6 +2705,51 @@ function Tools.new(api)
         notice.Text=t; untilTime=os.clock()+2; note.Visible=true
     end
     local page=ctx:tab('Тактика')
+    do
+        local panel=ui:section(page,'AUTO BLACK FLASH')
+        ui:toggle(panel,'Автоотпускание М1','autoBlackFlash')
+        ui:slider(panel,'Поправка, мс','flashOffset',-400,400,5)
+        local info=ui:label(panel,'',13)
+        local ok,cfg=pcall(function() return require(game.ReplicatedStorage.Titan.BlackFlashTree).K.Millionth end)
+        local function owned()
+            return (','..tostring(me:GetAttribute('TreeOwned'))..','):find(',bf_millionth,',1,true)~=nil
+        end
+        local function targetMs()
+            if not ok or type(cfg)~='table' or type(cfg.Ready)~='number' or type(cfg.Close)~='number' then return end
+            local ms=math.round((cfg.Ready+cfg.Close)*1000)+s:get('flashOffset')
+            if ms>=250 and ms<=2500 then return ms end
+        end
+        local function refresh()
+            local ms=targetMs()
+            info.Text=not ms and 'Нет данных о кольце' or not owned() and 'Нужен The Millionth of a Second' or type(mouse1release)~='function' and 'Недоступно mouse1release' or ('Удерживай М1 · отпускание через '..ms..' мс')
+        end
+        local held
+        local function cancel() held=nil end
+        local function safe()
+            return self.alive and s:get('autoBlackFlash') and focused and not ctx.window.Visible and not ctx.captureKey and not input:GetFocusedTextBox() and not game.GuiService.MenuIsOpen and not me:GetAttribute('InMenu') and not me:GetAttribute('InDialogue') and not s:get('freeCam')
+        end
+        local left=Enum.UserInputType.MouseButton1
+        ctx:connect(input.InputBegan,function(i,used)
+            if used or i.UserInputType~=left or held or not safe() or not owned() or type(mouse1release)~='function' then return end
+            local ms=targetMs()
+            if ms and me.Character then held={start=os.clock(),ms=ms,ch=me.Character} end
+        end)
+        ctx:connect(input.InputEnded,function(i) if i.UserInputType==left then cancel() end end)
+        ctx:connect(input.WindowFocusReleased,cancel)
+        ctx:connect(me.CharacterRemoving,cancel)
+        ctx:connect(me:GetAttributeChangedSignal('TreeOwned'),function() cancel();refresh() end)
+        s:subscribe(function(k) if k=='autoBlackFlash' or k=='flashOffset' then cancel();refresh() end end)
+        ctx:connect(run.RenderStepped,function()
+            if not held then return end
+            if not safe() or me.Character~=held.ch or not input:IsMouseButtonPressed(left) then cancel();return end
+            local elapsed=(os.clock()-held.start)*1000
+            if elapsed<held.ms then return end
+            cancel()
+            local success,result=pcall(mouse1release)
+            info.Text=success and result~=false and ('Отпускание М1 · '..math.round(elapsed)..' мс') or 'Ошибка отпускания М1'
+        end)
+        refresh()
+    end
     local loot=ui:section(page,'LOOT RADAR')
     ui:toggle(loot,'Радар добычи','lootRadar')
     ui:slider(loot,'Радиус, studs','lootRange',25,5000,25)
@@ -3906,7 +3952,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.6'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.7'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
