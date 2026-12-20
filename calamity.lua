@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.6.7 / generated from src/*.luau
+-- Calamity Obsidian 1.6.8 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -345,7 +345,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.7',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.8',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2248,6 +2248,17 @@ end
 local Combat={}
 local input=game:GetService("UserInputService")
 local me=game.Players.LocalPlayer
+local function overQuickUse()
+ local gui=me:FindFirstChildOfClass("PlayerGui")
+ if not gui then return true end
+ local quick=gui:FindFirstChild("QuickUse")
+ if not quick or not quick.Enabled then return false end
+ local pt=input:GetMouseLocation()
+ for _,o in ipairs(gui:GetGuiObjectsAtPosition(pt.X,pt.Y)) do
+  if o:IsDescendantOf(quick) and (o:IsA("GuiButton") or o:FindFirstAncestorWhichIsA("GuiButton")) then return true end
+ end
+ return false
+end
 local function id(t)
  return t.Animation and t.Animation.AnimationId:match("%d+")
 end
@@ -2533,7 +2544,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   end
   if not s:get("smartClick") or ((pending or last) and not safe()) then pending=nil last=nil end
   if pending and now>=pending then
-   if now-pending>.35 then pending=nil
+   if now-pending>.35 or overQuickUse() then pending=nil
    elseif not mouseUpAt and not isDown() and not input:IsKeyDown(Enum.KeyCode.F) and not input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
     pending=nil
     local pulse=type(mouse1press)=="function" and type(mouse1release)=="function"
@@ -3789,6 +3800,12 @@ function Assist.new(api)
     local function counts() local bag=me:FindFirstChild('Inventory'); return bag and bag:GetAttributes() or {} end
     local busy=false
     local function request(name,...)
+        if name=='UseItem' then
+            local id=...
+            if type(id)~='string' or id:lower():find('bandage',1,true) then return false end
+            local d=items and items.Get and items.Get(id)
+            if not d or not (d.Kind=='Shirt' or d.Kind=='Pants' or d.Kind=='Accessory') or not (d.Use and d.Use.Wear) then return false end
+        end
         if busy or not self.alive or not supported then return false end
         local remote=remotes and remotes:FindFirstChild(name); if not remote or not remote:IsA('RemoteFunction') then status('Нет '..name); return false end
         local args=table.pack(...); busy=true
@@ -3952,7 +3969,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.7'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.8'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
