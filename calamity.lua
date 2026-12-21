@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.6.12 / generated from src/*.luau
+-- Calamity Obsidian 1.6.13 / generated from src/*.luau
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -61,7 +61,7 @@ function State.new()
         end
         if k=='lockRange' then assert(v>=10 and v<=250) end
         if k=='lockSmooth' then assert(v>=2 and v<=25) end
-        if k=='flashOffset' then assert(v>=-400 and v<=400) end
+        if k=='flashOffset' then assert(v>=-400 and v<=1600) end
         if k=='lockHeight' then assert(v>=0 and v<=12) end
         if k=='lockSwitchPixels' then assert(v>=20 and v<=200) end
         if k=='lockSwitchMs' then assert(v>=150 and v<=1200) end
@@ -345,7 +345,7 @@ function Window.new(state)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.12',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.13',15); title.Size=UDim2.new(1,-90,1,0)
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
@@ -2683,7 +2683,7 @@ function Tools.report(t,base)
     return table.concat(lines,'\n')
 end
 local Combat=import('Combat')
-local binds={{'autoBlackFlash','Auto Black Flash'},{'autoClash','Auto clash'},{'autoVeilChant','Auto veil chant'},{'autoHeal','Автолечение'},{'lockOn','Lock-on'},{'extendedRender','Extended Render'},{'streamCam','FreeCam Streaming'},{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
+local binds={{'autoBlackFlash','Auto Black Flash'},{'autoCounter','Counter Kick'},{'autoClash','Auto clash'},{'autoVeilChant','Auto veil chant'},{'autoHeal','Автолечение'},{'lockOn','Lock-on'},{'extendedRender','Extended Render'},{'streamCam','FreeCam Streaming'},{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
 Tools.binds=binds
 function Tools.new(api)
     local ctx,s,registry=api.window,api.state,api.registry
@@ -2719,7 +2719,7 @@ function Tools.new(api)
     do
         local panel=ui:section(page,'AUTO BLACK FLASH')
         ui:toggle(panel,'Автоотпускание М1','autoBlackFlash')
-        ui:slider(panel,'Поправка, мс','flashOffset',-400,400,5)
+        ui:slider(panel,'Поправка, мс','flashOffset',-400,1600,5)
         local info=ui:label(panel,'',13)
         local ok,cfg=pcall(function() return require(game.ReplicatedStorage.Titan.BlackFlashTree).K.Millionth end)
         local function owned()
@@ -2770,6 +2770,11 @@ function Tools.new(api)
     ui:slider(loot,'Радиус, studs','lootRange',25,5000,25)
     ui:input(loot,'Название или редкость','lootFilter',nil,true)
     ui:toggle(loot,'Включать проклятые сферы','lootOrbs')
+    local kick=ui:section(page,'COUNTER KICK')
+    ui:toggle(kick,'Автокаунтер','autoCounter')
+    ui:hotkey(kick,'Клавиша Counter Kick','bind_autoCounter')
+    ui:slider(kick,'Радиус, studs','counterRange',4,18,1)
+    ui:slider(kick,'Опережение, мс','counterLead',20,350,5)
     local fight=ui:section(page,'АТАКИ И ПАРИРОВАНИЕ')
     ui:toggle(fight,'Индикатор атак','attackWarn')
     ui:toggle(fight,'AutoParry · блок F','autoParry')
@@ -2935,7 +2940,7 @@ function Tools.new(api)
         ownHum=nil
     end
     local function scan(root,h)
-        if not root or not (s:get('autoParry') or s:get('attackWarn') or s:get('captureHits')) then disconnect();return end
+        if not root or not (s:get('autoParry') or s:get('autoCounter') or s:get('attackWarn') or s:get('captureHits')) then disconnect();return end
         if h~=ownHum then
             disconnect();ownHum=h;lastHp=h.Health
             healthConn=h.HealthChanged:Connect(capture)
@@ -2998,7 +3003,10 @@ function Tools.new(api)
     local combat=Combat.new(api,ui,ready,release,function() return down end,flash)
     self.combat=combat
     self.metrics.resumed=0
+    local melee=import('DefenseAssets').melee
+    local kickUntil=0
     local function predict(now,root)
+        local pressDistance
         if down and (now>=releaseAt or not root or not ready()) then release() end
         local best,attacker,unknown,pressTime,pressActor,pressIndex,signalTime,signalActor
         for track,v in pairs(active) do
@@ -3036,7 +3044,7 @@ function Tools.new(api)
                                     if not signalTime or left<signalTime then signalTime=left;signalActor=v end
                                 else
                                     if not best or left<best then best=left;attacker=v end
-                                    if not v.fired[index] and not self:inParty(playerTargets[v.o] and playerTargets[v.o].player) and (not pressTime or left<pressTime) then pressTime=left;pressActor=v;pressIndex=index end
+                                    if not v.fired[index] and not self:inParty(playerTargets[v.o] and playerTargets[v.o].player) and (not pressTime or left<pressTime) then pressTime=left;pressActor=v;pressIndex=index;pressDistance=distance end
                                 end
                             end
                         end
@@ -3053,6 +3061,16 @@ function Tools.new(api)
         if alert.Visible then
             warning.TextColor3=best and Color3.fromHex('E47777') or Color3.fromHex('C49A58')
             warning.Text=best and string.format('УДАР   %.0f мс   /   %s',best,attacker.name) or (signalTime and string.format('СИГНАЛ · %.0f мс / %s',signalTime,signalActor.name) or 'Возможная атака · '..unknown.name)
+        end
+        if now<kickUntil then return end
+        if pressTime and s:get('autoCounter') and melee[pressActor.id] and pressDistance<=s:get('counterRange') and ready() and not down and not input:IsKeyDown(Enum.KeyCode.F) and api.assist then
+            local result=api.assist:tryKick(pressTime,s:get('counterLead'))
+            if result=='wait' then return end
+            if result then
+                pressActor.fired[pressIndex]=true
+                kickUntil=now+pressTime/1000
+                return
+            end
         end
         if pressTime and pressTime<=math.max(8,s:get('leadMs')+8+combat:early()+combat:lead(pressActor.id)) and s:get('autoParry') and capable and ready() then
             local chain=s:get('adaptiveM1') and combat:isSwing(pressActor.id) and combat:isSwing(self.metrics.lastId) and pressTime<=75 and now-lastPress>.12
@@ -3744,6 +3762,19 @@ function Assist.new(api)
         local ok,result=pcall(keypress,vk); if not ok or result==false then return false end
         self.held[vk]=true; task.delay(duration,function() if self.held[vk] then pcall(keyrelease,vk); self.held[vk]=nil end end); return true
     end
+    local nextKickStage=0
+    function self:tryKick(left,lead)
+        local ch,h=character()
+        if not h or not allowed() or ch:GetAttribute('busy') or cooling('CounterKickCooldown')~=false or os.clock()-(self.lastSkill['Counter Kick'] or -100)<.8 then return false end
+        local tool=findTool('Counter Kick')
+        if not tool then
+            if os.clock()>=nextKickStage then nextKickStage=os.clock()+.4; stageSkill('Counter Kick') end
+            return false
+        end
+        if tool.Parent==ch then return false end
+        if left>lead then return 'wait' end
+        return self:skill('Counter Kick') and tool.Parent==ch
+    end
     local chantSerial=0
     for _,spec in ipairs({{'ClashChant','autoClash'},{'VeilChant','autoVeilChant'}}) do
         local remote=remotes and remotes:FindFirstChild(spec[1]); local setting=spec[2]
@@ -3930,7 +3961,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.12'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.13'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
