@@ -22,7 +22,7 @@ State.defaults = {
     pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageRange=350,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     autoBlackFlash=false,bind_autoBlackFlash='—',flashOffset=0,autoDefend=false,defenseMode='Parry',defenseFallback='Block',defenseCritical='Parry',dodgeDirection='Back',
-    autoCounter=false,counterRange=12,counterLead=140,autoClash=false,autoVeilChant=false,chantDelay=120,
+    autoBurst=false,autoCounter=false,counterRange=12,counterLead=140,autoClash=false,autoVeilChant=false,chantDelay=120,
     autoHeal=false,autoRCT=false,healBelow=50,healUntil=90,rctEnergy=20,autoBandages=false,bandageStock=3,
     bestGear=false,gearStat='Strength',bankItems='',autoBank=false,bankFree=3,bankKeep=0,staffNotify=false,
     bind_autoDefend='—',bind_autoCounter='—',bind_autoClash='—',bind_autoVeilChant='—',bind_autoHeal='—',
@@ -2154,6 +2154,15 @@ function Recorder.new(api,page,metrics)
         end)
         return true
     end
+    function self:decision(v,index,reason,left,distance,dot)
+        local session=self.session
+        if not session or not session.running then return end
+        v.decisions=v.decisions or {}
+        local key=tostring(index)..':'..reason
+        if v.decisions[key] then return end
+        v.decisions[key]=true
+        emit(session,{type='defense_decision',id=v.id,index=index,reason=reason,remainingMs=rounded(left),distance=rounded(distance),dot=rounded(dot)})
+    end
     function self:parry(kind,id,left)
         local s=self.session
         if s and s.running then emit(s,{type='parry_input',action=kind,id=id,remainingMs=rounded(left)}) end
@@ -2771,6 +2780,7 @@ function Tools.new(api)
     ui:input(loot,'Название или редкость','lootFilter',nil,true)
     ui:toggle(loot,'Включать проклятые сферы','lootOrbs')
     local kick=ui:section(page,'COUNTER KICK')
+    ui:toggle(kick,'Auto Burst · ближний урон','autoBurst')
     ui:toggle(kick,'Автокаунтер','autoCounter')
     ui:hotkey(kick,'Клавиша Counter Kick','bind_autoCounter')
     ui:slider(kick,'Радиус, studs','counterRange',4,18,1)
@@ -2890,16 +2900,39 @@ function Tools.new(api)
         if s:get('assetTimings') and game.GameId==10771959469 and game.PlaceId==92364864530407 then return AttackTimings[id] end
     end
     local ownHum,healthConn,lastHp
-    local function valid(o,root,maxRange)
+    local function valid(o,root,maxRange,closeMelee)
         local t=target(o)
         if not t or not root or not o.Parent or (t.humanoid and t.humanoid.Health<=0) then return end
         if t.category=='players' and not s:get('fightPlayers') then return end
         local r=o:FindFirstChild('HumanoidRootPart') or (t.humanoid and t.humanoid.RootPart) or (o:IsA('Model') and o.PrimaryPart)
         if not r then return end
         local diff=root.Position-r.Position
-        if diff.Magnitude<=(maxRange or s:get('fightRange')) and (diff.Magnitude<.1 or r.CFrame.LookVector:Dot(diff.Unit)>.25) then return diff.Magnitude end
+        local d=diff.Magnitude
+        if not (d<=(maxRange or s:get('fightRange'))) then return nil,'range',d end
+        if d<.1 then return d end
+        local dot=r.CFrame.LookVector:Dot(diff.Unit)
+        if dot>.25 then return d end
+        if closeMelee and t.category=='bosses' and d<=6 and dot>=0 then return d,'close_angle',d,dot end
+        return nil,'facing',d,dot
     end
+    local hits={}
+    local function pressure(now,amount)
+        local total=amount
+        for i=#hits,1,-1 do
+            if now-hits[i][1]>.95 then table.remove(hits,i) else total+=hits[i][2] end
+        end
+        if #hits>=32 then table.remove(hits,1) end
+        table.insert(hits,{now,amount})
+        return total>=.15 or (#hits>=2 and total>=.10)
+    end
+    local burstDue,burstLock,nearImpact=-1,-1,-1
     local function capture(hp)
+        if s:get('autoBurst') and ownHum and lastHp and hp>0 and hp<lastHp and ownHum.MaxHealth>0 then
+            local now=os.clock()
+            if now>=burstLock and math.abs(now-nearImpact)<=.18 and pressure(now,(lastHp-hp)/ownHum.MaxHealth) then
+                burstDue=now+.24
+            end
+        end
         local lost=lastHp and hp<lastHp;lastHp=hp
         if not lost or not s:get('captureHits') then return end
         local root=origin()
@@ -2937,10 +2970,11 @@ function Tools.new(api)
         for _,c in pairs(connections) do c:Disconnect() end
         table.clear(connections);table.clear(active)
         if healthConn then healthConn:Disconnect();healthConn=nil end
+        table.clear(hits);burstDue=-1;nearImpact=-1;burstLock=-1
         ownHum=nil
     end
     local function scan(root,h)
-        if not root or not (s:get('autoParry') or s:get('autoCounter') or s:get('attackWarn') or s:get('captureHits')) then disconnect();return end
+        if not root or not (s:get('autoParry') or s:get('autoCounter') or s:get('autoBurst') or s:get('attackWarn') or s:get('captureHits')) then disconnect();return end
         if h~=ownHum then
             disconnect();ownHum=h;lastHp=h.Health
             healthConn=h.HealthChanged:Connect(capture)
@@ -3015,7 +3049,16 @@ function Tools.new(api)
             else
                 local impacts=timings(v.id)
                 local model=not impacts and s:get('assetTimings') and ProjectileTimings[v.id]
-                local distance=valid(v.o,root,model and math.max(s:get('fightRange'),model.max) or nil)
+                local distance,reason,d,dot=valid(v.o,root,model and math.max(s:get('fightRange'),model.max) or nil,impacts and melee[v.id] and s:get('autoParry'))
+                if impacts and s:get('recordAttacks') then
+                    for i,ms in ipairs(impacts) do
+                        local left=Tools.remaining(track,ms)
+                        if left and left>=0 and left<=120 and not v.fired[i] then
+                            local why=reason or (not distance and 'invalid_target') or (now<kickUntil and 'counter_lock') or (now<burstLock and 'burst_lock') or (not ready() and 'focus_or_menu') or (down and 'holding_F') or (now-lastPress<=.12 and 'press_gap') or (not capable and 'input_unavailable')
+                            if why then self.recorder:decision(v,i,why,left,d or distance,dot) end
+                        end
+                    end
+                end
                 if distance then
                     if impacts or model then
                         local points=impacts or model.points
@@ -3038,6 +3081,9 @@ function Tools.new(api)
                             local left
                             if model then left=Tools.projectileRemaining(track,impact,distance,model)
                             else left=Tools.remaining(track,impact) end
+                            if s:get('autoBurst') and left and left>=0 and left<=100 and distance<=12 and melee[v.id] and not model and not self:inParty(playerTargets[v.o] and playerTargets[v.o].player) then
+                                nearImpact=now+left/1000
+                            end
                             if left and left>=0 and left<=1200 then
                                 if playerTargets[v.o] and s:get('pvpLatency') and not model then left=math.max(0,left-pv.ms) end
                                 if model and not s:get('projectilePredict') then
@@ -3062,13 +3108,22 @@ function Tools.new(api)
             warning.TextColor3=best and Color3.fromHex('E47777') or Color3.fromHex('C49A58')
             warning.Text=best and string.format('УДАР   %.0f мс   /   %s',best,attacker.name) or (signalTime and string.format('СИГНАЛ · %.0f мс / %s',signalTime,signalActor.name) or 'Возможная атака · '..unknown.name)
         end
-        if now<kickUntil then return end
+        if now<kickUntil or now<burstLock then return end
+        if s:get('autoBurst') and now<=burstDue and not down and now-lastUp>=.09 and now-lastPress>=.18 and ready() and not input:IsKeyDown(Enum.KeyCode.F) and api.assist and ownHum and ownHum.Parent==me.Character then
+            burstDue=-1
+            if api.assist:tryBurst() then
+                table.clear(hits);burstLock=now+.45
+                return
+            end
+        end
         if pressTime and s:get('autoCounter') and melee[pressActor.id] and pressDistance<=s:get('counterRange') and ready() and not down and not input:IsKeyDown(Enum.KeyCode.F) and api.assist then
             local result=api.assist:tryKick(pressTime,s:get('counterLead'))
             if result=='wait' then return end
             if result then
                 pressActor.fired[pressIndex]=true
+                self.recorder:decision(pressActor,pressIndex,'counter',pressTime,pressDistance)
                 kickUntil=now+pressTime/1000
+                if s:get("autoBurst") then burstDue=-1;table.clear(hits);nearImpact=-1 end
                 return
             end
         end
@@ -3076,9 +3131,9 @@ function Tools.new(api)
             local chain=s:get('adaptiveM1') and combat:isSwing(pressActor.id) and combat:isSwing(self.metrics.lastId) and pressTime<=75 and now-lastPress>.12
             if down and chain and now>=releaseAt-.08 then release();return end
             if not down and now-lastUp>=.016 and now-lastPress>.12 and not input:IsKeyDown(Enum.KeyCode.F) then
-                pressActor.fired[pressIndex]=true
                 local ok,result=pcall(sendDown,0x46)
                 if ok and result~=false then
+                    pressActor.fired[pressIndex]=true
                     if playerTargets[pressActor.o] then pv.press+=1 end
                     combat:trackPress(pressActor.id,pressTime); combat:arm(); self.metrics.presses+=1; self.metrics.lastId=pressActor.id; self.metrics.lastTime=pressTime; self.recorder:parry('press',pressActor.id,pressTime); down=true;lastPress=now;releaseAt=now+Tools.holdDuration(s:get('holdMs'),pressTime,s:get('holdThroughHit'))/1000
                 else capable=false;flash('Ошибка ввода F') end
@@ -3098,6 +3153,7 @@ function Tools.new(api)
             table.clear(active)
             refresh()
         end
+        if k=='autoBurst' then table.clear(hits);burstDue=-1;nearImpact=-1 end
         if k=='autoParry' then
             if not s:get('autoParry') then release() end
             if s:get(k) and not capable then flash('Нет keypress / keyrelease') end
@@ -3142,7 +3198,7 @@ function Tools.new(api)
             if ctx.window.Visible and s:get('tab')=='Билд' then analyze() end
             if not capable then refresh() end
         end
-        if down or next(active) or alert.Visible then predict(now,origin()) end
+        if down or next(active) or now<=burstDue or alert.Visible then predict(now,origin()) end
     end)
     function self:stop() self.alive=false;combat.stop();release();self.recorder:stop('script_stop');disconnect() end
     return self
@@ -3761,6 +3817,18 @@ function Assist.new(api)
         if not allowed() or type(keypress)~='function' or type(keyrelease)~='function' or input:IsKeyDown(key) or self.held[vk] then return false end
         local ok,result=pcall(keypress,vk); if not ok or result==false then return false end
         self.held[vk]=true; task.delay(duration,function() if self.held[vk] then pcall(keyrelease,vk); self.held[vk]=nil end end); return true
+    end
+    function self:tryBurst()
+        local ch,h=character()
+        if not h or h.Health<=0 or not allowed() or cooling('BurstCooldown')~=false then return false end
+        local tool=findTool('Burst')
+        if not tool or tool.Parent==ch or os.clock()-(self.lastSkill.Burst or -100)<.8 then return false end
+        if ch:GetAttribute('Held') or ch:GetAttribute('Grabbed') or ch:GetAttribute('KnockedDown') then return false end
+        local ok=pcall(h.EquipTool,h,tool)
+        if not ok or tool.Parent~=ch then return false end
+        self.lastSkill.Burst=os.clock()
+        self.stats.skills+=1
+        return true
     end
     local nextKickStage=0
     function self:tryKick(left,lead)
