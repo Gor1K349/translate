@@ -22,7 +22,7 @@ State.defaults = {
     pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageRange=350,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     autoBlackFlash=false,bind_autoBlackFlash='—',flashOffset=0,autoDefend=false,defenseMode='Parry',defenseFallback='Block',defenseCritical='Parry',dodgeDirection='Back',
-    autoBurst=false,burstGroup=true,autoCounter=false,counterRange=12,counterLead=140,autoClash=false,autoVeilChant=false,chantDelay=120,
+    autoBurst=false,autoCounter=false,counterRange=12,counterLead=140,autoClash=false,autoVeilChant=false,chantDelay=120,
     autoHeal=false,autoRCT=false,healBelow=50,healUntil=90,rctEnergy=20,autoBandages=false,bandageStock=3,
     bestGear=false,gearStat='Strength',bankItems='',autoBank=false,bankFree=3,bankKeep=0,staffNotify=false,
     bind_autoDefend='—',bind_autoCounter='—',bind_autoClash='—',bind_autoVeilChant='—',bind_autoHeal='—',
@@ -2154,6 +2154,10 @@ function Recorder.new(api,page,metrics)
         end)
         return true
     end
+    function self:burst(reason,id,loss)
+        local session=self.session
+        if session and session.running then emit(session,{type='burst_check',reason=reason,id=id,loss=rounded(loss)}) end
+    end
     function self:decision(v,index,reason,left,distance,dot)
         local session=self.session
         if not session or not session.running then return end
@@ -2781,7 +2785,6 @@ function Tools.new(api)
     ui:toggle(loot,'Включать проклятые сферы','lootOrbs')
     local kick=ui:section(page,'COUNTER KICK')
     ui:toggle(kick,'Auto Burst · ближний урон','autoBurst')
-    ui:toggle(kick,'Burst · 2+ атакующих','burstGroup')
     ui:toggle(kick,'Автокаунтер','autoCounter')
     ui:hotkey(kick,'Клавиша Counter Kick','bind_autoCounter')
     ui:slider(kick,'Радиус, studs','counterRange',4,18,1)
@@ -2916,22 +2919,48 @@ function Tools.new(api)
         if closeMelee and t.category=='bosses' and d<=6 and dot>=0 then return d,'close_angle',d,dot end
         return nil,'facing',d,dot
     end
-    local hits={}
-    local function pressure(now,amount)
-        local total=amount
-        for i=#hits,1,-1 do
-            if now-hits[i][1]>.95 then table.remove(hits,i) else total+=hits[i][2] end
+    local melee=import('DefenseAssets').melee
+    -- Additional close-range strikes for damage attribution only.
+    local burstSkills={
+        ['97698435476800']=true,['139248688742108']=true,['92985618493313']=true,
+        ['75988948523640']=true,['105859478049882']=true,['73294739111751']=true,
+        ['127944602337005']=true,['120284508523689']=true,['76522996093114']=true,
+    }
+    local burstDue,burstLock=-1,-1
+    local pendingId,pendingLoss
+    local function matchingStrike(root)
+        if not root then return end
+        local nearest,best=.251,nil
+        for track,v in pairs(active) do
+            if (melee[v.id] or burstSkills[v.id]) and v.o~=me.Character and v.o.Parent and target(v.o)
+                and not self:inParty(playerTargets[v.o] and playerTargets[v.o].player) then
+                local _,_,d=valid(v.o,root,12)
+                if d and d<=12 then
+                    local points=timings(v.id)
+                    if points and track.IsPlaying and not track.Looped then
+                        for _,ms in ipairs(points) do
+                            local delta=Tools.remaining(track,ms)
+                            local lag=(v.id=='97698435476800' and ms==points[#points]) and 250 or 180
+                            if delta and delta>=-lag and delta<=90 and math.abs(delta)/1000<nearest then
+                                nearest=math.abs(delta)/1000;best=v.id
+                            end
+                        end
+                    end
+                end
+            end
         end
-        if #hits>=32 then table.remove(hits,1) end
-        table.insert(hits,{now,amount})
-        return total>=.15 or (#hits>=2 and total>=.10)
+        return best
     end
-    local burstDue,burstLock,nearImpact=-1,-1,-1
     local function capture(hp)
-        if s:get('autoBurst') and ownHum and lastHp and hp>0 and hp<lastHp and ownHum.MaxHealth>0 then
+        if s:get('autoBurst') and ownHum and ownHum.Parent==me.Character and lastHp and hp>0 and hp<lastHp then
             local now=os.clock()
-            if now>=burstLock and math.abs(now-nearImpact)<=.18 and pressure(now,(lastHp-hp)/ownHum.MaxHealth) then
-                burstDue=now+.24
+            local id=matchingStrike(origin())
+            local loss=lastHp-hp
+            if id and now>=burstLock then
+                burstDue=now+.32;pendingId=id;pendingLoss=loss
+                self.recorder:burst('local_damage',id,loss)
+            else
+                self.recorder:burst(id and 'burst_lock' or 'no_melee_match',id,loss)
             end
         end
         local lost=lastHp and hp<lastHp;lastHp=hp
@@ -2971,14 +3000,14 @@ function Tools.new(api)
         for _,c in pairs(connections) do c:Disconnect() end
         table.clear(connections);table.clear(active)
         if healthConn then healthConn:Disconnect();healthConn=nil end
-        table.clear(hits);burstDue=-1;nearImpact=-1;burstLock=-1
+        burstDue=-1;burstLock=-1;pendingId=nil
         ownHum=nil
     end
     local function scan(root,h)
         if not root or not (s:get('autoParry') or s:get('autoCounter') or s:get('autoBurst') or s:get('attackWarn') or s:get('captureHits')) then disconnect();return end
         if h~=ownHum then
             disconnect();ownHum=h;lastHp=h.Health
-            healthConn=h.HealthChanged:Connect(capture)
+            healthConn=h.HealthChanged:Connect(function(hp) if h==ownHum then capture(hp) end end)
         end
         local keep={}
         table.clear(playerTargets)
@@ -3038,12 +3067,8 @@ function Tools.new(api)
     local combat=Combat.new(api,ui,ready,release,function() return down end,flash)
     self.combat=combat
     self.metrics.resumed=0
-    local melee=import('DefenseAssets').melee
     local kickUntil=0
-    local nextGroupAttempt=0
     local function predict(now,root)
-        local firstAttacker,secondAttacker,imminent
-        local groupEnabled=s:get('autoBurst') and s:get('burstGroup')
         local pressDistance
         if down and (now>=releaseAt or not root or not ready()) then release() end
         local best,attacker,unknown,pressTime,pressActor,pressIndex,signalTime,signalActor
@@ -3085,14 +3110,6 @@ function Tools.new(api)
                             local left
                             if model then left=Tools.projectileRemaining(track,impact,distance,model)
                             else left=Tools.remaining(track,impact) end
-                            if s:get('autoBurst') and left and left>=0 and left<=180 and distance<=12 and melee[v.id] and not model and not self:inParty(playerTargets[v.o] and playerTargets[v.o].player) then
-                                if left<=100 then nearImpact=now+left/1000 end
-                                if groupEnabled and not v.fired[index] then
-                                    if not firstAttacker then firstAttacker=v.o
-                                    elseif firstAttacker~=v.o then secondAttacker=true end
-                                    if left<=100 then imminent=true end
-                                end
-                            end
                             if left and left>=0 and left<=1200 then
                                 if playerTargets[v.o] and s:get('pvpLatency') and not model then left=math.max(0,left-pv.ms) end
                                 if model and not s:get('projectilePredict') then
@@ -3118,13 +3135,21 @@ function Tools.new(api)
             warning.Text=best and string.format('УДАР   %.0f мс   /   %s',best,attacker.name) or (signalTime and string.format('СИГНАЛ · %.0f мс / %s',signalTime,signalActor.name) or 'Возможная атака · '..unknown.name)
         end
         if now<kickUntil or now<burstLock then return end
-        local groupDue=secondAttacker and imminent and now>=nextGroupAttempt
-        if s:get('autoBurst') and (now<=burstDue or groupDue) and not down and now-lastUp>=.09 and now-lastPress>=.18 and ready() and not input:IsKeyDown(Enum.KeyCode.F) and api.assist and ownHum and ownHum.Parent==me.Character then
-            burstDue=-1
-            if groupDue then nextGroupAttempt=now+.18 end
-            if api.assist:tryBurst() then
-                table.clear(hits);burstLock=now+.45
-                return
+        if s:get('autoBurst') and now<=burstDue and api.assist and root and ownHum and ownHum.Parent==me.Character then
+            local can,why=api.assist:burstReady()
+            if not can then
+                self.recorder:burst(why,pendingId,pendingLoss)
+                burstDue=-1
+            elseif down then release();return
+            elseif not ready() or input:IsKeyDown(Enum.KeyCode.F) then
+                self.recorder:burst('focus_or_manual_F',pendingId,pendingLoss)
+                burstDue=-1
+            elseif now-lastUp<.016 then return
+            else
+                burstDue=-1
+                local sent,reason=api.assist:tryBurst()
+                self.recorder:burst(reason,pendingId,pendingLoss)
+                if sent then burstLock=now+.45;return end
             end
         end
         if pressTime and s:get('autoCounter') and melee[pressActor.id] and pressDistance<=s:get('counterRange') and ready() and not down and not input:IsKeyDown(Enum.KeyCode.F) and api.assist then
@@ -3134,7 +3159,6 @@ function Tools.new(api)
                 pressActor.fired[pressIndex]=true
                 self.recorder:decision(pressActor,pressIndex,'counter',pressTime,pressDistance)
                 kickUntil=now+pressTime/1000
-                if s:get("autoBurst") then burstDue=-1;table.clear(hits);nearImpact=-1 end
                 return
             end
         end
@@ -3164,7 +3188,7 @@ function Tools.new(api)
             table.clear(active)
             refresh()
         end
-        if k=='autoBurst' then table.clear(hits);burstDue=-1;nearImpact=-1 end
+        if k=='autoBurst' then burstDue=-1;pendingId=nil end
         if k=='autoParry' then
             if not s:get('autoParry') then release() end
             if s:get(k) and not capable then flash('Нет keypress / keyrelease') end
@@ -3829,17 +3853,26 @@ function Assist.new(api)
         local ok,result=pcall(keypress,vk); if not ok or result==false then return false end
         self.held[vk]=true; task.delay(duration,function() if self.held[vk] then pcall(keyrelease,vk); self.held[vk]=nil end end); return true
     end
-    function self:tryBurst()
+    function self:burstReady()
         local ch,h=character()
-        if not h or h.Health<=0 or not allowed() or cooling('BurstCooldown')~=false then return false end
+        if not h or h.Health<=0 or not allowed() then return false,'unavailable' end
+        local cd=cooling('BurstCooldown')
+        if cd~=false then return false,cd and 'cooldown' or 'unknown_cooldown' end
         local tool=findTool('Burst')
-        if not tool or tool.Parent==ch or os.clock()-(self.lastSkill.Burst or -100)<.8 then return false end
-        if ch:GetAttribute('Held') or ch:GetAttribute('Grabbed') or ch:GetAttribute('KnockedDown') then return false end
+        if not tool then return false,'missing_tool' end
+        if tool.Parent==ch then return false,'already_equipped' end
+        if os.clock()-(self.lastSkill.Burst or -100)<.8 then return false,'retry_delay' end
+        if ch:GetAttribute('Held') or ch:GetAttribute('Grabbed') or ch:GetAttribute('KnockedDown') then return false,'restrained' end
+        return true,nil,ch,h,tool
+    end
+    function self:tryBurst()
+        local can,why,ch,h,tool=self:burstReady()
+        if not can then return false,why end
         local ok=pcall(h.EquipTool,h,tool)
-        if not ok or tool.Parent~=ch then return false end
+        if not ok or tool.Parent~=ch then return false,'equip_failed' end
         self.lastSkill.Burst=os.clock()
         self.stats.skills+=1
-        return true
+        return true,'equipped'
     end
     local nextKickStage=0
     function self:tryKick(left,lead)
