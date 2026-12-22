@@ -22,7 +22,7 @@ State.defaults = {
     pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageRange=350,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     autoBlackFlash=false,bind_autoBlackFlash='—',flashOffset=0,autoDefend=false,defenseMode='Parry',defenseFallback='Block',defenseCritical='Parry',dodgeDirection='Back',
-    autoBurst=false,autoCounter=false,counterRange=12,counterLead=140,autoClash=false,autoVeilChant=false,chantDelay=120,
+    autoBurst=false,burstGroup=true,autoCounter=false,counterRange=12,counterLead=140,autoClash=false,autoVeilChant=false,chantDelay=120,
     autoHeal=false,autoRCT=false,healBelow=50,healUntil=90,rctEnergy=20,autoBandages=false,bandageStock=3,
     bestGear=false,gearStat='Strength',bankItems='',autoBank=false,bankFree=3,bankKeep=0,staffNotify=false,
     bind_autoDefend='—',bind_autoCounter='—',bind_autoClash='—',bind_autoVeilChant='—',bind_autoHeal='—',
@@ -2781,6 +2781,7 @@ function Tools.new(api)
     ui:toggle(loot,'Включать проклятые сферы','lootOrbs')
     local kick=ui:section(page,'COUNTER KICK')
     ui:toggle(kick,'Auto Burst · ближний урон','autoBurst')
+    ui:toggle(kick,'Burst · 2+ атакующих','burstGroup')
     ui:toggle(kick,'Автокаунтер','autoCounter')
     ui:hotkey(kick,'Клавиша Counter Kick','bind_autoCounter')
     ui:slider(kick,'Радиус, studs','counterRange',4,18,1)
@@ -3039,7 +3040,10 @@ function Tools.new(api)
     self.metrics.resumed=0
     local melee=import('DefenseAssets').melee
     local kickUntil=0
+    local nextGroupAttempt=0
     local function predict(now,root)
+        local firstAttacker,secondAttacker,imminent
+        local groupEnabled=s:get('autoBurst') and s:get('burstGroup')
         local pressDistance
         if down and (now>=releaseAt or not root or not ready()) then release() end
         local best,attacker,unknown,pressTime,pressActor,pressIndex,signalTime,signalActor
@@ -3081,8 +3085,13 @@ function Tools.new(api)
                             local left
                             if model then left=Tools.projectileRemaining(track,impact,distance,model)
                             else left=Tools.remaining(track,impact) end
-                            if s:get('autoBurst') and left and left>=0 and left<=100 and distance<=12 and melee[v.id] and not model and not self:inParty(playerTargets[v.o] and playerTargets[v.o].player) then
-                                nearImpact=now+left/1000
+                            if s:get('autoBurst') and left and left>=0 and left<=180 and distance<=12 and melee[v.id] and not model and not self:inParty(playerTargets[v.o] and playerTargets[v.o].player) then
+                                if left<=100 then nearImpact=now+left/1000 end
+                                if groupEnabled and not v.fired[index] then
+                                    if not firstAttacker then firstAttacker=v.o
+                                    elseif firstAttacker~=v.o then secondAttacker=true end
+                                    if left<=100 then imminent=true end
+                                end
                             end
                             if left and left>=0 and left<=1200 then
                                 if playerTargets[v.o] and s:get('pvpLatency') and not model then left=math.max(0,left-pv.ms) end
@@ -3109,8 +3118,10 @@ function Tools.new(api)
             warning.Text=best and string.format('УДАР   %.0f мс   /   %s',best,attacker.name) or (signalTime and string.format('СИГНАЛ · %.0f мс / %s',signalTime,signalActor.name) or 'Возможная атака · '..unknown.name)
         end
         if now<kickUntil or now<burstLock then return end
-        if s:get('autoBurst') and now<=burstDue and not down and now-lastUp>=.09 and now-lastPress>=.18 and ready() and not input:IsKeyDown(Enum.KeyCode.F) and api.assist and ownHum and ownHum.Parent==me.Character then
+        local groupDue=secondAttacker and imminent and now>=nextGroupAttempt
+        if s:get('autoBurst') and (now<=burstDue or groupDue) and not down and now-lastUp>=.09 and now-lastPress>=.18 and ready() and not input:IsKeyDown(Enum.KeyCode.F) and api.assist and ownHum and ownHum.Parent==me.Character then
             burstDue=-1
+            if groupDue then nextGroupAttempt=now+.18 end
             if api.assist:tryBurst() then
                 table.clear(hits);burstLock=now+.45
                 return
