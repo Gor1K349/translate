@@ -248,8 +248,30 @@ function UI.new(parent,state,context)
     end
     function self:hotkey(p,title,key)
         local _,right=self:row(p,title)
+        local function cancelCapture()
+            if context.captureButton then context.captureButton.Text=state:get(context.captureKey) end
+            context.captureButton=nil
+            context.captureKey=nil
+        end
         local b
-        b=self:button(right,'',function() context.captureKey=key; context.captureButton=b; b.Text='Нажми клавишу…' end)
+        b=self:button(right,'',function()
+            cancelCapture()
+            context.captureKey=key
+            context.captureButton=b
+            b.Text='Нажми клавишу…'
+        end)
+        b.Size=UDim2.new(1,-68,0,30)
+        local reset=self:button(right,'Сброс',function()
+            cancelCapture()
+            local value=key=='hotkey' and 'RightShift' or '—'
+            local ok=pcall(function() state:set(key,value) end)
+            if not ok then
+                context.notice=key=='hotkey' and 'Освободи RightShift в разделе Бинды' or 'Не удалось сбросить клавишу'
+                context.noticeUntil=os.clock()+4
+            end
+        end)
+        reset.Size=UDim2.fromOffset(62,30)
+        reset.Position=UDim2.new(1,-62,0,0)
         self:bind(key,function() b.Text=state:get(key) end)
         return b
     end
