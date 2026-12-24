@@ -1,8 +1,10 @@
--- Calamity Obsidian 1.6.13 / generated from src/*.luau
+-- Calamity Obsidian 1.7.0 / standalone bundle
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
 local State = {}
+State.tabs={'Защита','Тактика','Lock-on','ESP','Объекты','Мир','Инвентарь','Билд','Запись','Серверы','Перевод','Бинды','Настройки'}
+State.skins={'Obsidian','Graphite','Lagoon'}
 State.defaults = {
     enabled=true, distance=1500, style='Corners', color='#B65353', thickness=2,
     textColor='#E4E4E4', syncColor=true, font='Code', fontSize=14,
@@ -12,7 +14,7 @@ State.defaults = {
     lockOn=false,lockPlayers=true,lockMobs=true,lockRange=120,lockSmooth=14,lockHeight=3,bind_lockOn='-',
     lockSwitch=true,lockSwitchPixels=70,lockSwitchMs=450,
     freeCam=false,bind_freeCam='-',flySpeed=50,fullbright=false,lightLevel=215, serverRegion='Все', fog='Game', fogStart=0, fogEnd=1000, translate=false, online=false,
-    hotkey='RightShift', tab='ESP', width=800, height=560, x=100, y=80,
+    skin='Obsidian',autoTeleport=true,hotkey='RightShift', tab='Защита', width=800, height=560, x=100, y=80,
     profile='default', bindings={}, bindingCategory='items', bindingPath='', bindingName='', objectSearch='',
     targetSearch='', onlySelected=false, selectedTargets={},
     levels=true, health=false, healthBar=false, espHz=30,
@@ -20,12 +22,14 @@ State.defaults = {
     lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
     attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,partyCheck=true,fightPlayers=false,fightRange=18,
     pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageRange=350,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
+    autoDodge=false,bind_autoDodge='—',dodgeLead=145,dodgeCooldown=3500,dodgeRange=12,dodgeHeavyOnly=false,
+    uprootDefense=false,checkCharge=true,heavyLead=110,heavyCounterLead=190,heldCounter=true,delayedCuts=true,
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     autoBlackFlash=false,bind_autoBlackFlash='—',flashOffset=0,autoDefend=false,defenseMode='Parry',defenseFallback='Block',defenseCritical='Parry',dodgeDirection='Back',
     autoBurst=false,autoCounter=false,counterRange=12,counterLead=140,autoClash=false,autoVeilChant=false,chantDelay=120,
     autoHeal=false,autoRCT=false,healBelow=50,healUntil=90,rctEnergy=20,autoBandages=false,bandageStock=3,
     bestGear=false,gearStat='Strength',bankItems='',autoBank=false,bankFree=3,bankKeep=0,staffNotify=false,
-    bind_autoDefend='—',bind_autoCounter='—',bind_autoClash='—',bind_autoVeilChant='—',bind_autoHeal='—',
+    bind_autoBurst='—',bind_autoDefend='—',bind_autoCounter='—',bind_autoClash='—',bind_autoVeilChant='—',bind_autoHeal='—',
     bind_lootRadar='—',bind_attackWarn='—',bind_autoParry='—',bind_buildView='—',
     bind_enabled='—',bind_fullbright='—',bind_translate='—',bind_fovEnabled='—',bind_captureHits='—',bind_recordAttacks='—',
 }
@@ -41,9 +45,8 @@ function State.new()
         local default=State.defaults[k]
         assert(typeof(v)==typeof(default),'Invalid setting type: '..k)
         if typeof(v)=='number' then assert(v==v and math.abs(v)<1e8,'Invalid number') end
-        local options={style={'Box','Corners','Highlight'},font={'Code','Gotham','Arial','SourceSansBold'},fog={'Game','Off','Custom'},bindingCategory={'items','quest','npc','hostile','bosses','curses','zones','shrines','bossGates'},tab={'ESP','Тактика','Билд','Бинды','Мир','Lock-on','Перевод','Объекты','Настройки'}}
+        local options={style={'Box','Corners','Highlight'},font={'Code','Gotham','Arial','SourceSansBold'},fog={'Game','Off','Custom'},bindingCategory={'items','quest','npc','hostile','bosses','curses','zones','shrines','bossGates'},tab=State.tabs,skin=State.skins}
         options.serverRegion={'Все','Европа','Северная Америка','Южная Америка','Азия','Океания','Ближний Восток','Африка'}; options.defenseMode={'Parry','Block','Dodge'}; options.defenseFallback={'None','Block','Dodge','Parry'}; options.defenseCritical={'Parry','Block','Dodge','Ignore'}; options.dodgeDirection={'Back','Left','Right','Forward'}; options.gearStat={'Strength','Defense','Agility','Intelligence','Output','Barrier','Reserves'}
-        table.insert(options.tab,'Защита'); table.insert(options.tab,'Инвентарь')
         if options[k] then assert(table.find(options[k],v),'Invalid option: '..k) end
         if k=='hotkey' or k:sub(1,5)=='bind_' then
             if v~='—' or k=='hotkey' then
@@ -79,7 +82,7 @@ function State.new()
         if k=='damageColor' or k=='color' or k=='textColor' then assert(v:match('^#%x%x%x%x%x%x$'),'Expected #RRGGBB') end
         if k:sub(1,9)=='espColor_' then assert(v=='' or v:match('^#%x%x%x%x%x%x$'),'Expected #RRGGBB or empty') end
         if k=='espHz' then assert(v>=10 and v<=60) end
-        local limits={counterRange={4,18},counterLead={20,350},chantDelay={80,500},healBelow={5,95},healUntil={10,100},rctEnergy={0,90},bandageStock={0,30},bankFree={0,20},bankKeep={0,100}}
+        local limits={heavyLead={0,300},heavyCounterLead={20,350},dodgeLead={25,300},dodgeRange={4,30},dodgeCooldown={500,10000},counterRange={4,18},counterLead={20,350},chantDelay={80,500},healBelow={5,95},healUntil={10,100},rctEnergy={0,90},bandageStock={0,30},bankFree={0,20},bankKeep={0,100}}
         if limits[k] then assert(v>=limits[k][1] and v<=limits[k][2],'Invalid setting range') end
         if k=='selectedTargets' then for key,selected in pairs(v) do assert(type(key)=='string' and type(selected)=='boolean','Invalid selected target') end end
         self.values[k]=v
@@ -127,9 +130,39 @@ return State
 end
 modules['UI'] = function()
 local UI={}
-UI.colors={bg=Color3.fromHex('111111'),secondary=Color3.fromHex('191919'),surface=Color3.fromHex('222222'),elevated=Color3.fromHex('282828'),border=Color3.fromHex('353535'),text=Color3.fromHex('E4E4E4'),muted=Color3.fromHex('929292'),accent=Color3.fromHex('B65353'),hover=Color3.fromHex('C26363')}
+local themes={
+    Obsidian={'121214','1B1B1F','242428','303036','39393E','F2F0ED','ABA9B0','9D4048','B14953','F08A8A'},
+    Graphite={'11151B','181E26','202934','293746','344458','E5EFF9','97ABC1','305D96','3A6EAB','90BDFF'},
+    Lagoon={'0D1618','122326','193135','244247','315155','E6F4EF','99B9B9','176658','207B6B','68E0BD'},
+}
+local roles={'bg','secondary','surface','elevated','border','text','muted','accent','hover','line'}
+local function palette(name)
+    local colors={}
+    for i,key in ipairs(roles) do colors[key]=Color3.fromHex(themes[name][i]) end
+    return colors
+end
 function UI.new(parent,state,context)
-    local c=UI.colors; local self={refreshers={},controls={},byKey={},colors=UI.colors,restColors=setmetatable({},{__mode='k'})}
+    local c=palette(state:get('skin'))
+    local self={refreshers={},controls={},byKey={},colors=c,restColors=setmetatable({},{__mode='k'})}
+    function self:applyTheme(name)
+        local nextColors=palette(name)
+        local function map(color)
+            for key,value in pairs(c) do if value==color then return nextColors[key] end end
+            return color
+        end
+        for _,o in ipairs(parent:GetDescendants()) do
+            if o:IsA('UIStroke') then o.Color=map(o.Color)
+            elseif o:IsA('GuiObject') then
+                o.BackgroundColor3=map(o.BackgroundColor3)
+                if o:IsA('TextLabel') or o:IsA('TextBox') or o:IsA('TextButton') then o.TextColor3=map(o.TextColor3) end
+                if o.Name=='ControlRow' then o.Size=UDim2.new(1,0,0,name=='Graphite' and 30 or 36) end
+            elseif o:IsA('UIListLayout') and o.Name=='ControlList' then
+                o.Padding=UDim.new(0,name=='Graphite' and 2 or 6)
+            end
+        end
+        for button,color in pairs(self.restColors) do self.restColors[button]=map(color) end
+        for k,v in pairs(nextColors) do c[k]=v end
+    end
     function self:setButtonColor(button,color)
         self.restColors[button]=color; button.BackgroundColor3=color
     end
@@ -170,21 +203,25 @@ function UI.new(parent,state,context)
             box.Visible=open
             box.AutomaticSize=open and Enum.AutomaticSize.Y or Enum.AutomaticSize.None
             box.Size=UDim2.new(1,0,0,0)
-            header.Text=(open and '  v   ' or '  >   ')..title
+            header.Text=(open and '    −    ' or '    +    ')..title
             context.tooltip.Visible=false
             if context.popup then context.popup:Destroy(); context.popup=nil end
         end)
-        header.Text='  v   '..title
+        header.Text='    −    '..title
+        header.Font=Enum.Font.SourceSansBold
+        header.TextTruncate=Enum.TextTruncate.AtEnd
+        self:setButtonColor(header,c.secondary)
+        self:make('Frame',{BackgroundColor3=c.line,BorderSizePixel=0,Size=UDim2.fromOffset(3,16),Position=UDim2.fromOffset(0,7)},header)
         header.TextXAlignment=Enum.TextXAlignment.Left
         header.LayoutOrder=0
         header.TextSize=13
         box=self:make('Frame',{BackgroundTransparency=1,Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,LayoutOrder=1,ClipsDescendants=true},group)
-        self:make('UIListLayout',{Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder},box)
+        self:make('UIListLayout',{Name='ControlList',Padding=UDim.new(0,state:get('skin')=='Graphite' and 2 or 6),SortOrder=Enum.SortOrder.LayoutOrder},box)
         return box
     end
     function self:row(p,title)
-        local r=self:make('Frame',{BackgroundTransparency=1,Size=UDim2.new(1,0,0,34)},p)
-        local l=self:label(r,title); l.Size=UDim2.new(0.52,-6,1,0)
+        local r=self:make('Frame',{Name='ControlRow',BackgroundTransparency=1,Size=UDim2.new(1,0,0,state:get('skin')=='Graphite' and 30 or 36)},p)
+        local l=self:label(r,title,14); l.TextWrapped=true; l.Size=UDim2.new(0.52,-6,1,0)
         local right=self:make('Frame',{BackgroundTransparency=1,Position=UDim2.fromScale(0.52,0),Size=UDim2.fromScale(0.48,1)},r)
         return r,right
     end
@@ -362,33 +399,59 @@ function Window.new(state)
     function ctx.viewport() local c=workspace.CurrentCamera; local v=c and c.ViewportSize or Vector2.new(1280,720); return Vector2.new(math.max(1,v.X),math.max(1,v.Y)) end
     local gui=Instance.new('ScreenGui'); gui.Name='CalamityObsidian'; gui.ResetOnSpawn=false; gui.DisplayOrder=3000; gui.IgnoreGuiInset=true; gui.AutoLocalize=false
     ctx.gui=gui; local ui=UI.new(gui,state,ctx); ctx.ui=ui
-    local c=UI.colors
+    local c=ui.colors
     local win=ui:make('Frame',{BackgroundColor3=c.bg,BorderSizePixel=0,ClipsDescendants=true},gui); ui:stroke(win)
     ctx.window=win
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   CALAMITY / OBSIDIAN     1.6.13',15); title.Size=UDim2.new(1,-90,1,0)
+    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.7.0',15)
+    title.Font=Enum.Font.SourceSansBold; title.TextColor3=c.line; title.Size=UDim2.fromOffset(268,38)
+    local current=ui:label(bar,'',14)
+    current.Position=UDim2.fromOffset(268,0); current.Size=UDim2.new(1,-368,1,0)
+    current.TextXAlignment=Enum.TextXAlignment.Right; current.TextColor3=c.muted
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
     local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
-    local sidebar=ui:make('ScrollingFrame',{Position=UDim2.fromOffset(0,38),Size=UDim2.new(0,190,1,-66),BackgroundColor3=c.secondary,BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=2},win)
-    ui:make('UIListLayout',{Padding=UDim.new(0,4)},sidebar)
-    ui:make('UIPadding',{PaddingTop=UDim.new(0,12),PaddingLeft=UDim.new(0,10),PaddingRight=UDim.new(0,10)},sidebar)
-    local content=ui:make('Frame',{Position=UDim2.fromOffset(204,48),Size=UDim2.new(1,-216,1,-88),BackgroundTransparency=1},win)
+    local order=import('State').tabs
+    local sidebar=ui:make('ScrollingFrame',{BackgroundColor3=c.secondary,BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=3},win)
+    local grid=ui:make('UIGridLayout',{SortOrder=Enum.SortOrder.LayoutOrder,CellPadding=UDim2.fromOffset(4,4)},sidebar)
+    ui:make('UIPadding',{PaddingTop=UDim.new(0,8),PaddingBottom=UDim.new(0,8),PaddingLeft=UDim.new(0,8),PaddingRight=UDim.new(0,8)},sidebar)
+    local content=ui:make('Frame',{BackgroundTransparency=1},win)
+    local function arrange(w)
+        local skin=state:get('skin')
+        local top=skin=='Lagoon'
+        local compact=skin=='Graphite'
+        local width=compact and 134 or 174
+        local cols=top and math.min(#order,math.max(1,math.floor((w-16)/90))) or 1
+        local height=top and (12+math.ceil(#order/cols)*32) or 0
+        sidebar.Position=UDim2.fromOffset(0,38)
+        sidebar.Size=top and UDim2.new(1,0,0,height) or UDim2.new(0,width,1,-66)
+        grid.FillDirectionMaxCells=cols
+        grid.CellSize=UDim2.fromOffset(math.floor(((top and w or width)-20-(cols-1)*4)/cols),top and 28 or (compact and 26 or 32))
+        local inset=top and 14 or width+14
+        content.Position=UDim2.fromOffset(inset,48+height)
+        content.Size=UDim2.new(1,-inset-10,1,-86-height)
+    end
     local foot=ui:make('Frame',{Position=UDim2.new(0,0,1,-28),Size=UDim2.new(1,0,0,28),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
     ctx.status=ui:label(foot,'   Загрузка…',12); ctx.status.Size=UDim2.new(1,-32,1,0)
     ctx.indicator=ui:make('Frame',{Size=UDim2.fromOffset(7,7),Position=UDim2.new(1,-38,0,10),BackgroundColor3=Color3.fromHex('C49A58'),BorderSizePixel=0},foot)
     ctx.tooltip=ui:make('TextLabel',{BackgroundColor3=c.elevated,TextColor3=c.text,TextSize=12,Font=Enum.Font.SourceSans,TextWrapped=true,Size=UDim2.fromOffset(300,44),Visible=false,ZIndex=100},gui); ui:stroke(ctx.tooltip)
     local pages,nav={},{}
     function ctx:tab(name)
+        if pages[name] then return pages[name] end
         local page=ui:make('ScrollingFrame',{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,Visible=false,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=3},content)
         ui:make('UIListLayout',{Padding=UDim.new(0,14),SortOrder=Enum.SortOrder.LayoutOrder},page)
         ui:make('UIPadding',{PaddingBottom=UDim.new(0,16),PaddingRight=UDim.new(0,8)},page)
         pages[name]=page
-        nav[name]=ui:button(sidebar,name,function() state:set('tab',name) end)
+        local b=ui:button(sidebar,name,function() state:set('tab',name) end)
+        nav[name]=b
+        b.LayoutOrder=assert(table.find(order,name))
+        b.Font=Enum.Font.SourceSansBold
+        b.TextTruncate=Enum.TextTruncate.AtEnd
         return page
     end
     function ctx:select()
+        current.Text=state:get('tab')..'     /     '..state:get('hotkey')
         ctx.tooltip.Visible=false; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end; for name,page in pairs(pages) do page.Visible=name==state:get('tab'); ui:setButtonColor(nav[name],page.Visible and c.accent or c.surface) end
     end
     function ctx:layout()
@@ -399,6 +462,7 @@ function Window.new(state)
         local h=math.clamp(state:get('height'),math.min(440,maxH),maxH)
         local x=math.clamp(state:get('x'),0,math.max(0,view.X-w*factor))
         local y=math.clamp(state:get('y'),0,math.max(0,view.Y-h*factor))
+        arrange(w)
         win.Size=UDim2.fromOffset(w,h); win.Position=UDim2.fromOffset(x,y)
         if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end
     end
@@ -465,7 +529,14 @@ function Window.new(state)
         local v=ctx.viewport(); if v~=lastView then lastView=v; ctx:layout() end
         pruneElapsed+=dt; if pruneElapsed>=5 then pruneElapsed=0; ctx:pruneConnections() end
     end)
-    state:subscribe(function(k) if k=='tab' then ctx:select() end end)
+    state:subscribe(function(k)
+        if k=='skin' then
+            ui:applyTheme(state:get(k))
+            sidebar.CanvasPosition=Vector2.zero
+            ctx:layout()
+        end
+        if k=='tab' or k=='skin' or k=='hotkey' then ctx:select() end
+    end)
     function ctx:destroy()
         if self.cursor then self.cursor:stop() end
         self.alive=false; for _,con in ipairs(self.connections) do con:Disconnect() end
@@ -1870,7 +1941,7 @@ local data={
     ['95544096191559']={383}, -- ReplicatedStorage.Models.Weapons.SplitSoul.Anims.Swings.2
     ['115384582499378']={383}, -- ReplicatedStorage.Models.Weapons.SplitSoul.Anims.Swings.3
     ['139313562097224']={367}, -- ReplicatedStorage.Models.Weapons.SplitSoul.Anims.Swings.4
-    ['122677797309770']={500}, -- ReplicatedStorage.Models.Weapons.SplitSoul.Anims.Critical
+    ['122677797309770']={500,1250}, -- SplitSoul.Critical: Hit + DelayedHit, v1328 capture 1798126694
     ['91689246956989']={317}, -- ReplicatedStorage.Models.Weapons.ThousandMiles.Anims.Swings.1
     ['125533154447488']={300}, -- ReplicatedStorage.Models.Weapons.ThousandMiles.Anims.Swings.2
     ['101881527397162']={317}, -- ReplicatedStorage.Models.Weapons.ThousandMiles.Anims.Swings.3
@@ -1935,6 +2006,9 @@ end
 modules['AttackWarnings'] = function()
 -- Client asset markers from rescan_esp_attacks.json, v1304.
 local data={
+    -- v1328 local-only clips (1798126694). No incoming hit validation.
+    ['95533173964177']={767,3133}, -- Slam, Hit
+    ['131763981073730']={1242,1408}, -- Impact, Hit
     ['104715325565871']={400,1350}, -- ReplicatedStorage.Models.Curses.Mantis.Anims.Hurl
     ['98637520413602']={983}, -- ReplicatedStorage.Animations.Skills.Strength.Uproot.Throw
     ['137618445661686']={100,783}, -- ReplicatedStorage.Animations.Skills.Strength.BarrageSlam.Air
@@ -2065,7 +2139,7 @@ function Recorder.new(api,page,metrics)
     local function closeTrack(s,t,why)
         local row=s.tracks[t];if not row then return end
         local e=stateOf(t);e.type='track_end';e.track=row.serial;e.reason=why;emit(s,e)
-        disconnect(row.stop);disconnect(row.loop);s.tracks[t]=nil
+        disconnect(row.stop);disconnect(row.loop);disconnect(row.speedChanged);s.tracks[t]=nil
     end
     local function queueAsset(s,id,path)
         if not id or s.assets[id] then return end
@@ -2085,6 +2159,14 @@ function Recorder.new(api,page,metrics)
         s.tracks[t]=row
         local v=stateOf(t);v.type='track_start';v.track=serial;v.actor=actor;v.id=id;v.animation=anim and anim:GetFullName();v.priority=t.Priority.Name;v.existing=existing
         emit(s,v);queueAsset(s,id,v.animation)
+        if not t.Looped then
+            row.speedChanged=t:GetPropertyChangedSignal('Speed'):Connect(function()
+                if s.running and s.tracks[t]==row and row.speed~=t.Speed then
+                    row.speed=t.Speed
+                    emit(s,{type='track_speed',track=serial,pos=rounded(t.TimePosition),speed=rounded(t.Speed)})
+                end
+            end)
+        end
         row.stop=t.Stopped:Connect(function() closeTrack(s,t,'stopped') end)
         row.loop=t.DidLoop:Connect(function() emit(s,{type='track_loop',track=serial,pos=rounded(t.TimePosition)}) end)
     end
@@ -2207,8 +2289,8 @@ function Recorder.new(api,page,metrics)
     end)
     local elapsed=0
     ctx:connect(game:GetService('RunService').Heartbeat,function(dt)
-        elapsed+=dt;if elapsed<1 then return end;elapsed=0
         local s=self.session
+        elapsed+=dt;if elapsed<1 then return end;elapsed=0
         if s and s.running then
             for t,row in pairs(s.tracks) do
                 if not t.IsPlaying then closeTrack(s,t,'not_playing')
@@ -2357,8 +2439,8 @@ function Combat.adapt(old,result)
  return old
 end
 
-function Combat.controls(ui,page)
- local f=ui:section(page,"Контратака")
+function Combat.controls(ui,page,defense)
+ local f=ui:section(defense,"ПОСЛЕ ПАРИРОВАНИЯ И АДАПТАЦИЯ")
  ui:toggle(f,"Адаптация M1–M4","adaptiveM1")
  ui:toggle(f,"Ранний F во время удара · тест","interrupt")
  ui:slider(f,"Доп. опережение, мс","earlyMs",0,120,5)
@@ -2471,6 +2553,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   for h,w in pairs(hp) do w.conn:Disconnect() hp[h]=nil end
   for t in pairs(watch) do detach(t) end table.clear(events)
   table.clear(tracks)
+  self.kickAt,self.dashAt=nil,nil
   char,animator,pending,last,expires=nil,nil,nil,nil,nil
   self.total=0 label.Visible=false
  end
@@ -2492,8 +2575,11 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   if isDown() then release() end
   pending=os.clock()+s:get("clickMs")/1000
  end
+ -- Local action evidence from captures 1798127645 and 1798127907.
  local function played(t)
   local key=id(t)
+  if key=="113368956609338" or key=="119462565345744" then self.kickAt=os.clock() end
+  if key=="72679704918800" then self.dashAt=os.clock() end
   if swings[key] and verifyUntil and os.clock()<=verifyUntil then
    self.followUps+=1
    verifyUntil=nil
@@ -2561,7 +2647,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   local ch=me.Character
   local h=ch and ch:FindFirstChildOfClass("Humanoid")
   local a=h and h:FindFirstChildOfClass("Animator")
-  if not (count or (s:get("autoParry") and s:get("adaptiveM1")) or s:get("interrupt") or s:get("smartClick")) or not a or h.Health<=0 then
+  if not (count or s:get("autoDodge") or s:get("autoCounter") or (s:get("autoParry") and s:get("adaptiveM1")) or s:get("interrupt") or s:get("smartClick")) or not a or h.Health<=0 then
    if char then clear() end
    return
   end
@@ -2642,8 +2728,43 @@ end
 return Combat
 
 end
+modules['Response'] = function()
+local Response={}
+-- Build 1328, captures 1798126694 / 1798127645. Animation time in ms.
+Response.freeze={
+    ['122448811740656']=200,['90904254724634']=200,['134802543745542']=200,['84480899035485']=200,
+    ['133980024879316']=200,['138402579012853']=200,['106699847175089']=200,['114885965628069']=200,
+    ['79550318979253']=200,['95544096191559']=200,['115384582499378']=300,['139313562097224']=183,
+}
+-- Earliest large local HP drop, not a replacement for the underlying asset markers.
+-- Batto: 1054/1067/1071, Rending: 992/1004. Defense only, optional.
+Response.delayed={['127944602337005']={1054},['105859478049882']={992}}
+function Response.advance(v,pos,speed,impact,now)
+    if pos>=impact then v.pauseAt=nil; return false end
+    if speed<=0 then
+        v.pauseAt=v.pauseAt or now
+        return false
+    end
+    if not v.pauseAt then return false end
+    local duration=now-v.pauseAt
+    v.pauseAt=nil
+    if duration<.045 then return false end
+    v.charged=true
+    v.fired[1]=nil
+    v.tried=nil
+    v.decisions=nil
+    return true
+end
+function Response.ack(action,stamp,now,left)
+    if stamp and stamp>=action.at then return 'confirmed' end
+    if now>=action.deadline or left<=action.reserve then return 'missed' end
+    return 'waiting'
+end
+return Response
+end
 modules['Tools'] = function()
 local Tools={}
+local Response=import('Response')
 local Recorder=import('Recorder')
 local AttackTimings=import('AttackTimings')
 local AttackWarnings=import('AttackWarnings')
@@ -2662,7 +2783,7 @@ function Tools.holdDuration(configured,remaining,through)
     return configured
 end
 function Tools.remaining(track,impact)
-    if not track.IsPlaying or track.Speed<=0 or track.Looped then return nil end
+    if not track.IsPlaying or not finite(track.Speed) or not finite(track.TimePosition) or track.Speed<=0 or track.Looped then return nil end
     return (impact-track.TimePosition*1000)/track.Speed
 end
 local dirs={'впереди','справа впереди','справа','справа сзади','сзади','слева сзади','слева','слева впереди'}
@@ -2718,7 +2839,7 @@ function Tools.report(t,base)
     return table.concat(lines,'\n')
 end
 local Combat=import('Combat')
-local binds={{'autoBlackFlash','Auto Black Flash'},{'autoCounter','Counter Kick'},{'autoClash','Auto clash'},{'autoVeilChant','Auto veil chant'},{'autoHeal','Автолечение'},{'lockOn','Lock-on'},{'extendedRender','Extended Render'},{'streamCam','FreeCam Streaming'},{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'autoParry','AutoParry'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
+local binds={{'autoParry','Парирование F'},{'autoDodge','Уклонение Q'},{'autoBurst','Auto Burst'},{'autoBlackFlash','Auto Black Flash'},{'autoCounter','Counter Kick'},{'autoClash','Auto clash'},{'autoVeilChant','Auto veil chant'},{'autoHeal','Автолечение'},{'lockOn','Lock-on'},{'extendedRender','Extended Render'},{'streamCam','FreeCam Streaming'},{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
 Tools.binds=binds
 function Tools.new(api)
     local ctx,s,registry=api.window,api.state,api.registry
@@ -2751,6 +2872,8 @@ function Tools.new(api)
         notice.Text=t; untilTime=os.clock()+2; note.Visible=true
     end
     local page=ctx:tab('Тактика')
+    local defense=ctx:tab('Защита')
+    local recording=ctx:tab('Запись')
     do
         local panel=ui:section(page,'AUTO BLACK FLASH')
         ui:toggle(panel,'Автоотпускание М1','autoBlackFlash')
@@ -2800,29 +2923,47 @@ function Tools.new(api)
         end)
         refresh()
     end
-    local loot=ui:section(page,'LOOT RADAR')
+    local loot=ui:section(ctx:tab('Объекты'),'РАДАР ДОБЫЧИ')
     ui:toggle(loot,'Радар добычи','lootRadar')
     ui:slider(loot,'Радиус, studs','lootRange',25,5000,25)
     ui:input(loot,'Название или редкость','lootFilter',nil,true)
     ui:toggle(loot,'Включать проклятые сферы','lootOrbs')
-    local kick=ui:section(page,'COUNTER KICK')
-    ui:toggle(kick,'Auto Burst · ближний урон','autoBurst')
-    ui:toggle(kick,'Автокаунтер','autoCounter')
+    local fight=ui:section(defense,'ЗАЩИТА  /  ПРИОРИТЕТ Q → COUNTER KICK → F')
+    ui:toggle(fight,'Уклонение Q','autoDodge')
+    ui:toggle(fight,'Counter Kick','autoCounter')
+    ui:toggle(fight,'Парирование F','autoParry')
+    ui:toggle(fight,'Auto Burst после урона','autoBurst')
+    ui:toggle(fight,'Индикатор атак','attackWarn')
+    ui:toggle(fight,'Учитывать игроков','fightPlayers')
+    ui:toggle(fight,'Пропускать союзников','partyCheck')
+    ui:slider(fight,'Радиус защиты, studs','fightRange',4,80,1)
+    local feedback=ui:label(fight,'',13)
+    feedback.TextWrapped=true; feedback.Size=UDim2.new(1,0,0,36)
+    local dodge=ui:section(defense,'УКЛОНЕНИЕ  /  Q')
+    ui:toggle(dodge,'Только R и зажатые удары','dodgeHeavyOnly')
+    ui:slider(dodge,'Дистанция, studs','dodgeRange',4,30,1)
+    ui:slider(dodge,'Опережение Q, мс','dodgeLead',25,300,5)
+    ui:slider(dodge,'Пауза между Q, мс','dodgeCooldown',500,10000,50)
+    local hint=ui:label(dodge,'Направление задают клавиши движения. Если рывок не начался, включённое парирование подстрахует удар.',13)
+    hint.TextWrapped=true; hint.Size=UDim2.new(1,0,0,42)
+    local heavy=ui:section(defense,'СИЛЬНЫЕ УДАРЫ  /  R И УДЕРЖАНИЕ M1–M4')
+    ui:toggle(heavy,'Отслеживать паузу замаха','checkCharge')
+    ui:toggle(heavy,'Counter Kick после паузы','heldCounter')
+    ui:slider(heavy,'Опережение F для R, мс','heavyLead',0,300,5)
+    ui:slider(heavy,'Counter Kick для R, мс','heavyCounterLead',20,350,5)
+    ui:toggle(heavy,'Поздний удар Batto и Rending · 1328','delayedCuts')
+    local kick=ui:section(defense,'COUNTER KICK')
     ui:hotkey(kick,'Клавиша Counter Kick','bind_autoCounter')
     ui:slider(kick,'Радиус, studs','counterRange',4,18,1)
     ui:slider(kick,'Опережение, мс','counterLead',20,350,5)
-    local fight=ui:section(page,'АТАКИ И ПАРИРОВАНИЕ')
-    ui:toggle(fight,'Индикатор атак','attackWarn')
-    ui:toggle(fight,'AutoParry · блок F','autoParry')
-    ui:toggle(fight,'Тайминги из анимаций','assetTimings')
-    ui:toggle(fight,'Держать F до попадания','holdThroughHit')
-    ui:toggle(fight,'Blood Meteorite · эксперимент','projectilePredict')
-    ui:toggle(fight,'Учитывать игроков','fightPlayers')
-    ui:slider(fight,'Радиус, studs','fightRange',4,80,1)
-    ui:slider(fight,'Упреждение, мс','leadMs',0,400,5)
-    ui:slider(fight,'Держать F, мс','holdMs',30,400,5)
-    ui:toggle(fight,'Не парировать участников пати','partyCheck')
-    ui:toggle(fight,'PvP · поправка на задержку','pvpLatency')
+    local parry=ui:section(defense,'ПАРИРОВАНИЕ  /  F')
+    ui:slider(parry,'Опережение F, мс','leadMs',0,400,5)
+    ui:slider(parry,'Держать F, мс','holdMs',30,400,5)
+    ui:toggle(parry,'Держать F до попадания','holdThroughHit')
+    ui:toggle(parry,'PvP · поправка на задержку','pvpLatency')
+    ui:toggle(parry,'Тайминги из анимаций','assetTimings')
+    ui:toggle(parry,'Uproot · при броске, тест','uprootDefense')
+    ui:toggle(parry,'Blood Meteorite · эксперимент','projectilePredict')
     local stats=ui:label(fight,'',12)
     stats.TextWrapped=true;stats.Size=UDim2.new(1,0,0,44)
     local pv={known=0,unknown=0,late=0,press=0,ms=0,unknownId='-'}
@@ -2835,8 +2976,8 @@ function Tools.new(api)
     end
     local function target(o) return playerTargets[o] or registry.targets[o] end
     local status=ui:label(fight,'',13)
-    self.recorder=Recorder.new(api,page,function() return self.metrics end)
-    local train=ui:section(page,'КАЛИБРОВКА ПО ПОТЕРЕ HP')
+    self.recorder=Recorder.new(api,recording,function() return self.metrics end)
+    local train=ui:section(recording,'КАЛИБРОВКА ПО ПОТЕРЕ HP')
     ui:toggle(train,'Записывать атаки','captureHits')
     local help=ui:label(train,'Получи одиночный удар рядом с противником. Проверь запись и подтверди её. Для каждого удара сохраняется позиция в анимации.',13)
     help.TextWrapped=true; help.Size=UDim2.new(1,0,0,49)
@@ -2877,9 +3018,18 @@ function Tools.new(api)
     ui:button(box,'Запомнить текущий билд для сравнения',function() s:set('buildBase',Tools.snapshot(me,api.translator));analyze() end)
     ui:button(box,'Сбросить сравнение',function() s:set('buildBase',{});analyze() end)
     local keys=ctx:tab('Бинды')
-    Combat.controls(ui,page)
-    local kb=ui:section(keys,'КЛАВИШИ · BACKSPACE ДЛЯ СБРОСА')
-    for _,b in ipairs(binds) do ui:hotkey(kb,b[2],'bind_'..b[1]) end
+    Combat.controls(ui,page,defense)
+    local groups={
+        {'БОЙ И ЗАЩИТА',{'autoParry','autoDodge','autoCounter','autoBurst','interrupt','smartClick','attackWarn','lockOn','autoBlackFlash','autoClash','autoVeilChant','autoHeal','damageCounter'}},
+        {'ОБЗОР И МИР',{'enabled','lootRadar','extendedRender','streamCam','freeCam','fullbright','fovEnabled'}},
+        {'ИНСТРУМЕНТЫ',{'buildView','translate','recordAttacks','captureHits'}},
+    }
+    local titles={}
+    for _,b in ipairs(binds) do titles[b[1]]=b[2] end
+    for _,group in ipairs(groups) do
+        local kb=ui:section(keys,group[1])
+        for _,key in ipairs(group[2]) do ui:hotkey(kb,titles[key],'bind_'..key) end
+    end
     local function origin()
         local ch=me.Character
         local h=ch and ch:FindFirstChildOfClass('Humanoid')
@@ -2920,10 +3070,16 @@ function Tools.new(api)
         radar.Size=UDim2.fromOffset(245,31+22*math.min(6,#list))
     end
     local active,connections={},{}
-    local function timings(id)
+    local function timings(id,boss)
         local manual=s:get('hitTimes')[id]
         if manual then return {manual} end
-        if s:get('assetTimings') and game.GameId==10771959469 and game.PlaceId==92364864530407 then return AttackTimings[id] end
+        if s:get('assetTimings') and game.GameId==10771959469 and game.PlaceId==92364864530407 then
+            if game.PlaceVersion==1328 then
+                if boss and s:get('delayedCuts') and Response.delayed[id] then return Response.delayed[id] end
+                if id=='98637520413602' and s:get('uprootDefense') then return AttackWarnings[id] end
+            end
+            return AttackTimings[id]
+        end
     end
     local ownHum,healthConn,lastHp
     local function valid(o,root,maxRange,closeMelee)
@@ -2941,7 +3097,8 @@ function Tools.new(api)
         if closeMelee and t.category=='bosses' and d<=6 and dot>=0 then return d,'close_angle',d,dot end
         return nil,'facing',d,dot
     end
-    local melee=import('DefenseAssets').melee
+    local assets=import('DefenseAssets')
+    local melee,critical=assets.melee,assets.critical
     -- Additional close-range strikes for damage attribution only.
     local burstSkills={
         ['97698435476800']=true,['139248688742108']=true,['92985618493313']=true,
@@ -2958,7 +3115,7 @@ function Tools.new(api)
                 and not self:inParty(playerTargets[v.o] and playerTargets[v.o].player) then
                 local _,_,d=valid(v.o,root,12)
                 if d and d<=12 then
-                    local points=timings(v.id)
+                    local points=timings(v.id,v.boss)
                     if points and track.IsPlaying and not track.Looped then
                         for _,ms in ipairs(points) do
                             local delta=Tools.remaining(track,ms)
@@ -2998,7 +3155,7 @@ function Tools.new(api)
         end
         table.sort(candidates,function(a,b)return a.d<b.d end)
         show()
-        if #candidates>0 then s:set('captureHits',false);flash('Удар записан · проверь во вкладке Тактика') end
+        if #candidates>0 then s:set('captureHits',false);flash('Удар записан · проверь во вкладке Запись') end
     end
     local function observe(o,track)
         local anim=track.Animation
@@ -3015,7 +3172,7 @@ function Tools.new(api)
             end
         end
         if timings(id) or (s:get('projectilePredict') and ProjectileTimings[id]) or s:get('captureHits') or s:get('attackWarn') then
-            active[track]={o=o,id=id,name=t.name,started=os.clock(),fired={}}; self.metrics.observed+=1; if timings(id) then self.metrics.known+=1 end
+            active[track]={o=o,id=id,name=t.name,boss=t.category=='bosses',started=os.clock(),fired={}}; self.metrics.observed+=1; if timings(id) then self.metrics.known+=1 end
         end
     end
     local function disconnect()
@@ -3026,7 +3183,7 @@ function Tools.new(api)
         ownHum=nil
     end
     local function scan(root,h)
-        if not root or not (s:get('autoParry') or s:get('autoCounter') or s:get('autoBurst') or s:get('attackWarn') or s:get('captureHits')) then disconnect();return end
+        if not root or not (s:get('autoDodge') or s:get('autoParry') or s:get('autoCounter') or s:get('autoBurst') or s:get('attackWarn') or s:get('captureHits')) then disconnect();return end
         if h~=ownHum then
             disconnect();ownHum=h;lastHp=h.Health
             healthConn=h.HealthChanged:Connect(function(hp) if h==ownHum then capture(hp) end end)
@@ -3069,6 +3226,7 @@ function Tools.new(api)
         for o,t in pairs(registry.targets) do if not playerTargets[o] then visit(o,t) end end
         for animator,c in pairs(connections) do if not keep[animator] then c:Disconnect();connections[animator]=nil end end
     end
+    local heldBy
     local down=false
     local releaseAt,lastPress,lastUp=0,-1,-1
     local sendDown,sendUp=keypress,keyrelease
@@ -3077,35 +3235,132 @@ function Tools.new(api)
         if down then
             local ok,result=pcall(sendUp,0x46)
             ok=ok and result~=false
-            down=not ok; if ok then lastUp=os.clock(); self.metrics.releases+=1; self.recorder:parry('release',self.metrics.lastId,nil) end
+            down=not ok; if ok then heldBy=nil; lastUp=os.clock(); self.metrics.releases+=1; self.recorder:parry('release',self.metrics.lastId,nil) end
             if not ok then capable=false;flash('Ошибка отпускания F') end
         end
     end
     local function ready()
-        return focused and not ctx.captureKey and not input:GetFocusedTextBox() and not game:GetService('GuiService').MenuIsOpen
+        return self.alive and focused and not ctx.captureKey and not input:GetFocusedTextBox() and not game:GetService('GuiService').MenuIsOpen
     end
-    ctx:connect(input.WindowFocusReleased,function() focused=false;release() end)
+    local dashDown,dashUpAt,lastDash=false,0,-math.huge
+    local pending,lockUntil=nil,0
+    local function releaseQ()
+        if not dashDown then return end
+        local ok,result=pcall(sendUp,0x51)
+        dashDown=not ok or result==false
+        if dashDown then capable=false;flash('Ошибка отпускания Q') end
+    end
+    local function resetDefense()
+        release(); releaseQ()
+        pending=nil;lockUntil=0
+    end
+    ctx:connect(input.WindowFocusReleased,function() focused=false;resetDefense() end)
     ctx:connect(input.WindowFocused,function() focused=true end)
+    ctx:connect(input.InputBegan,function(i,used)
+        if i.KeyCode==Enum.KeyCode.Q and not used and not input:GetFocusedTextBox() then lastDash=os.clock() end
+    end)
+    ctx:connect(me.CharacterRemoving,function()
+        resetDefense();lastDash=-math.huge;disconnect()
+    end)
     local combat=Combat.new(api,ui,ready,release,function() return down end,flash)
     self.combat=combat
     self.metrics.resumed=0
-    local kickUntil=0
+    self.metrics.dodges=0
+    self.metrics.fallbacks=0
+    local function hasQBinding()
+        for k,value in pairs(s.values) do
+            if value=='Q' and (k=='hotkey' or k:sub(1,5)=='bind_') then return true end
+        end
+        return false
+    end
+    local qReserved=hasQBinding()
+    s:subscribe(function(k)
+        if k=='hotkey' or k:sub(1,5)=='bind_' then qReserved=hasQBinding() end
+    end)
+    local function dashRemaining(now)
+        return math.max(0,s:get('dodgeCooldown')/1000-(now-math.max(lastDash,combat.dashAt or -math.huge)))
+    end
+    local function canDodge(now,distance,v)
+        local ch=me.Character
+        if not s:get('autoDodge') or not capable or not ch or distance>s:get('dodgeRange') then return false end
+        if s:get('dodgeHeavyOnly') and not (critical[v.id] or v.charged) then return false end
+        if dashRemaining(now)>0 or dashDown or qReserved or input:IsKeyDown(Enum.KeyCode.Q) then return false end
+        return game.GameId==10771959469 and game.PlaceId==92364864530407
+            and not ctx.window.Visible and not s:get('freeCam') and not me:GetAttribute('InDialogue')
+            and not me:GetAttribute('InMenu') and not ch:GetAttribute('busy') and not ch:GetAttribute('Held')
+            and not ch:GetAttribute('Grabbed') and not ch:GetAttribute('KnockedDown')
+    end
+    local function watchAction(kind,v,index,track,now,left,distance)
+        v.tried=index
+        pending={kind=kind,v=v,index=index,track=track,at=now,reserve=kind=='dodge' and 55 or 30,deadline=now+(kind=='counter' and .105 or .075)}
+        self.recorder:decision(v,index,kind,left,distance)
+    end
+    local function checkAction(now)
+        local a=pending
+        if not a then return false end
+        local v=a.v
+        local owner=target(v.o)
+        if not owner or (owner.humanoid and owner.humanoid.Health<=0) or self:inParty(owner.player) then pending=nil;return false end
+        local points=timings(v.id,v.boss)
+        if active[a.track]~=v or not points or not points[a.index] or not ready()
+            or not s:get(a.kind=='counter' and 'autoCounter' or 'autoDodge') then
+            pending=nil;return false
+        end
+        local left=Tools.remaining(a.track,points[a.index])
+        if not left or left<0 then pending=nil;return false end
+        local stamp=combat.dashAt
+        if a.kind=='counter' then stamp=combat.kickAt end
+        local result=Response.ack(a,stamp,now,left)
+        if result=='waiting' then return true end
+        pending=nil
+        if result=='confirmed' then
+            v.fired[a.index]=true
+            lockUntil=now+math.min(left/1000,.25)
+        else
+            self.metrics.fallbacks+=1
+        end
+        self.recorder:decision(v,a.index,a.kind..'_'..result,left)
+        return result=='confirmed'
+    end
     local function predict(now,root)
-        local pressDistance
+        local pressDistance,pressTrack,pressRaw
+        if dashDown and (now>=dashUpAt or not root or not ready()) then releaseQ() end
+        if not root then pending=nil; lockUntil=0 end
         if down and (now>=releaseAt or not root or not ready()) then release() end
         local best,attacker,unknown,pressTime,pressActor,pressIndex,signalTime,signalActor
         for track,v in pairs(active) do
             if not track.IsPlaying or track.Looped or not v.o.Parent or not target(v.o) then
                 active[track]=nil
             else
-                local impacts=timings(v.id)
+                local impacts=timings(v.id,v.boss)
                 local model=not impacts and s:get('assetTimings') and ProjectileTimings[v.id]
-                local distance,reason,d,dot=valid(v.o,root,model and math.max(s:get('fightRange'),model.max) or nil,impacts and melee[v.id] and s:get('autoParry'))
+                local radius=s:get('fightRange')
+                local limit=model and math.max(radius,model.max) or radius
+                local batto=impacts and v.id=='127944602337005' and impacts==Response.delayed[v.id]
+                local uproot=impacts and v.id=='98637520413602' and impacts==AttackWarnings[v.id]
+                if uproot then limit=math.max(limit,28) end -- release at 25.365 and 27.748 studs
+                local close=impacts and melee[v.id] and (s:get('autoParry') or s:get('autoDodge') or s:get('autoCounter'))
+                local distance,reason,d,dot=valid(v.o,root,limit,close)
+                if batto then
+                    -- Start 433, Teleport 767. A pass through the player reverses the facing test.
+                    local pos=track.TimePosition*1000
+                    if pos>=433 and pos<767 and (distance or d) and (distance or d)<=radius then v.approached=true end
+                    if pos>=767 and v.approached and d and d<=math.max(radius,29) then
+                        distance,reason=d,nil
+                    end
+                end
+                if impacts and s:get('checkCharge') and combat:isSwing(v.id) then
+                    if Response.advance(v,track.TimePosition*1000,track.Speed,impacts[1],now) then
+                        self.metrics.resumed+=1
+                        if pending and pending.v==v then pending=nil end
+                        self.recorder:decision(v,1,'resumed',Tools.remaining(track,impacts[1]),d or distance)
+                    end
+                end
                 if impacts and s:get('recordAttacks') then
                     for i,ms in ipairs(impacts) do
                         local left=Tools.remaining(track,ms)
                         if left and left>=0 and left<=120 and not v.fired[i] then
-                            local why=reason or (not distance and 'invalid_target') or (now<kickUntil and 'counter_lock') or (now<burstLock and 'burst_lock') or (not ready() and 'focus_or_menu') or (down and 'holding_F') or (now-lastPress<=.12 and 'press_gap') or (not capable and 'input_unavailable')
+                            local why=reason or (not distance and 'invalid_target') or (now<lockUntil and 'action_lock') or (now<burstLock and 'burst_lock') or (not ready() and 'focus_or_menu') or (down and 'holding_F') or (now-lastPress<=.12 and 'press_gap') or (not capable and 'input_unavailable')
                             if why then self.recorder:decision(v,i,why,left,d or distance,dot) end
                         end
                     end
@@ -3113,32 +3368,20 @@ function Tools.new(api)
                 if distance then
                     if impacts or model then
                         local points=impacts or model.points
-                        if combat:isSwing(v.id) then
-                            if track.Speed==0 then
-                                v.paused=v.paused or now
-                            elseif track.Speed>0 and v.paused then
-                                if now-v.paused>=.12 and not down then
-                                    for i,ms in ipairs(points) do
-                                        if v.fired[i] and track.TimePosition*1000<ms then
-                                            v.fired[i]=nil
-                                            self.metrics.resumed+=1
-                                        end
-                                    end
-                                end
-                                v.paused=nil
-                            end
-                        end
                         for index,impact in ipairs(points) do
                             local left
                             if model then left=Tools.projectileRemaining(track,impact,distance,model)
                             else left=Tools.remaining(track,impact) end
                             if left and left>=0 and left<=1200 then
+                                local raw=left
                                 if playerTargets[v.o] and s:get('pvpLatency') and not model then left=math.max(0,left-pv.ms) end
                                 if model and not s:get('projectilePredict') then
                                     if not signalTime or left<signalTime then signalTime=left;signalActor=v end
                                 else
                                     if not best or left<best then best=left;attacker=v end
-                                    if not v.fired[index] and not self:inParty(playerTargets[v.o] and playerTargets[v.o].player) and (not pressTime or left<pressTime) then pressTime=left;pressActor=v;pressIndex=index;pressDistance=distance end
+                                    if not v.fired[index] and not self:inParty(target(v.o).player) and (not pressTime or left<pressTime) then
+                                        pressTime,pressActor,pressIndex,pressDistance,pressTrack,pressRaw=left,v,index,distance,track,raw
+                                    end
                                 end
                             end
                         end
@@ -3156,7 +3399,7 @@ function Tools.new(api)
             warning.TextColor3=best and Color3.fromHex('E47777') or Color3.fromHex('C49A58')
             warning.Text=best and string.format('УДАР   %.0f мс   /   %s',best,attacker.name) or (signalTime and string.format('СИГНАЛ · %.0f мс / %s',signalTime,signalActor.name) or 'Возможная атака · '..unknown.name)
         end
-        if now<kickUntil or now<burstLock then return end
+        if checkAction(now) or now<lockUntil or now<burstLock or dashDown then return end
         if s:get('autoBurst') and now<=burstDue and api.assist and root and ownHum and ownHum.Parent==me.Character then
             local can,why=api.assist:burstReady()
             if not can then
@@ -3174,25 +3417,61 @@ function Tools.new(api)
                 if sent then burstLock=now+.45;return end
             end
         end
-        if pressTime and s:get('autoCounter') and melee[pressActor.id] and pressDistance<=s:get('counterRange') and ready() and not down and not input:IsKeyDown(Enum.KeyCode.F) and api.assist then
-            local result=api.assist:tryKick(pressTime,s:get('counterLead'))
-            if result=='wait' then return end
-            if result then
-                pressActor.fired[pressIndex]=true
-                self.recorder:decision(pressActor,pressIndex,'counter',pressTime,pressDistance)
-                kickUntil=now+pressTime/1000
+        if not pressTime or not root or not ownHum or ownHum.Health<=0 or ownHum.Parent~=me.Character
+            or not ready() or not pressTrack.IsPlaying or pressTrack.Speed<=0 or dashDown then return end
+        local key=pressActor.id
+        local strong=critical[key]
+        local held=pressActor.charged
+        local beforeFreeze=s:get('checkCharge') and Response.freeze[key] and not held
+            and pressTrack.TimePosition*1000<Response.freeze[key]
+        if beforeFreeze and not s:get('hitTimes')[key] then return end
+        local free=not down and not input:IsKeyDown(Enum.KeyCode.F)
+        if s:get('autoDodge') and input:IsKeyDown(Enum.KeyCode.Q) then return end
+        if free and pressActor.tried~=pressIndex and (melee[key] or burstSkills[key]) and canDodge(now,pressDistance,pressActor) then
+            if pressTime>s:get('dodgeLead') then return end
+            local ok,result=pcall(sendDown,0x51)
+            if ok and result~=false then
+                lastDash=now;dashDown=true;dashUpAt=now+.043
+                self.metrics.dodges+=1
+                watchAction('dodge',pressActor,pressIndex,pressTrack,now,pressTime,pressDistance)
                 return
             end
+            lastDash=now
+            self.recorder:decision(pressActor,pressIndex,'dodge_failed',pressTime,pressDistance)
         end
-        if pressTime and pressTime<=math.max(8,s:get('leadMs')+8+combat:early()+combat:lead(pressActor.id)) and s:get('autoParry') and capable and ready() then
-            local chain=s:get('adaptiveM1') and combat:isSwing(pressActor.id) and combat:isSwing(self.metrics.lastId) and pressTime<=75 and now-lastPress>.12
+        if free and pressActor.tried~=pressIndex and s:get('autoCounter') and melee[key] and pressDistance<=s:get('counterRange')
+            and api.assist and (not held or s:get('heldCounter')) then
+            local lead=s:get(strong and 'heavyCounterLead' or 'counterLead')
+            -- A release from 0.30 s may leave only 50 ms of the 350 ms clip.
+            -- Avoid consuming F's last frame waiting for an 80–95 ms equip response.
+            if not s:get('autoParry') or not capable or pressRaw>=100 then
+                local result=api.assist:tryKick(pressTime,lead)
+                if result=='wait' then return end
+                if result then
+                    watchAction('counter',pressActor,pressIndex,pressTrack,now,pressTime,pressDistance)
+                    return
+                end
+            end
+        end
+        local lead=s:get(strong and 'heavyLead' or 'leadMs')+8+combat:early()+combat:lead(key)
+        if pressTime<=math.max(8,lead) and s:get('autoParry') and capable then
+            if down and held and pressActor==heldBy then
+                releaseAt=math.max(releaseAt,now+(pressRaw+80)/1000)
+                pressActor.fired[pressIndex]=true
+                return
+            end
+            local chain=s:get('adaptiveM1') and combat:isSwing(key) and combat:isSwing(self.metrics.lastId) and pressTime<=75 and now-lastPress>.12
             if down and chain and now>=releaseAt-.08 then release();return end
-            if not down and now-lastUp>=.016 and now-lastPress>.12 and not input:IsKeyDown(Enum.KeyCode.F) then
+            if free and now-lastUp>=.016 and now-lastPress>.12 then
                 local ok,result=pcall(sendDown,0x46)
                 if ok and result~=false then
                     pressActor.fired[pressIndex]=true
                     if playerTargets[pressActor.o] then pv.press+=1 end
-                    combat:trackPress(pressActor.id,pressTime); combat:arm(); self.metrics.presses+=1; self.metrics.lastId=pressActor.id; self.metrics.lastTime=pressTime; self.recorder:parry('press',pressActor.id,pressTime); down=true;lastPress=now;releaseAt=now+Tools.holdDuration(s:get('holdMs'),pressTime,s:get('holdThroughHit'))/1000
+                    combat:trackPress(key,pressRaw); combat:arm()
+                    self.metrics.presses+=1; self.metrics.lastId=key; self.metrics.lastTime=pressTime
+                    self.recorder:parry('press',key,pressTime)
+                    down=true;heldBy=pressActor;lastPress=now
+                    releaseAt=now+Tools.holdDuration(s:get('holdMs'),pressRaw,s:get('holdThroughHit'))/1000
                 else capable=false;flash('Ошибка ввода F') end
             end
         end
@@ -3206,7 +3485,8 @@ function Tools.new(api)
     end
     refresh()
     s:subscribe(function(k)
-        if k=='hitTimes' or k=='assetTimings' then
+        if k=='autoDodge' and not s:get(k) then releaseQ() end
+        if k=='hitTimes' or k=='assetTimings' or k=='delayedCuts' or k=='uprootDefense' then
             table.clear(active)
             refresh()
         end
@@ -3251,13 +3531,16 @@ function Tools.new(api)
             details=0
             local ok,ping=pcall(function() return me:GetNetworkPing() end)
             pv.ms=ok and math.clamp(math.round(ping*500),0,60) or 0
+            local remaining=dashRemaining(now)
+            local dashState=not s:get('autoDodge') and 'выкл' or not capable and 'ввод недоступен' or qReserved and 'клавиша занята' or remaining>0 and string.format('пауза %.1f с',remaining) or 'готово'
+            feedback.Text=string.format('Q · %s    /    Нажатий Q %d    /    Нажатий F %d\nПосле паузы %d    /    Без подтверждения %d',dashState,self.metrics.dodges,self.metrics.presses,self.metrics.resumed,self.metrics.fallbacks)
             stats.Text=string.format('PvP · известных %d · поздних %d · F %d · поправка %d мс\nНеизвестных Action %d · ID %s',pv.known,pv.late,pv.press,s:get('pvpLatency') and pv.ms or 0,pv.unknown,pv.unknownId)
             if ctx.window.Visible and s:get('tab')=='Билд' then analyze() end
             if not capable then refresh() end
         end
-        if down or next(active) or now<=burstDue or alert.Visible then predict(now,origin()) end
+        if down or dashDown or pending or next(active) or now<=burstDue or alert.Visible then predict(now,origin()) end
     end)
-    function self:stop() self.alive=false;combat.stop();release();self.recorder:stop('script_stop');disconnect() end
+    function self:stop() self.alive=false;combat.stop();resetDefense();self.recorder:stop('script_stop');disconnect() end
     return self
 end
 return Tools
@@ -3791,10 +4074,10 @@ function Assist.new(api)
         pcall(function() game:GetService('StarterGui'):SetCore('SendNotification',{Title='CALAMITY / OBSIDIAN',Text=msg,Duration=7}) end)
     end
     local p=ctx:tab('Инвентарь'); 
-    local chant=ui:section(p,'CLASH / VEIL')
+    local chant=ui:section(ctx:tab('Тактика'),'CLASH / VEIL')
     ui:toggle(chant,'Auto clash','autoClash'); ui:hotkey(chant,'Клавиша clash','bind_autoClash')
     ui:toggle(chant,'Auto veil chant','autoVeilChant'); ui:hotkey(chant,'Клавиша veil','bind_autoVeilChant'); ui:slider(chant,'Задержка клавиши, мс','chantDelay',80,500,10)
-    local heal=ui:section(p,'ВОССТАНОВЛЕНИЕ')
+    local heal=ui:section(ctx:tab('Тактика'),'ВОССТАНОВЛЕНИЕ')
     ui:toggle(heal,'Автолечение','autoHeal'); ui:hotkey(heal,'Клавиша автолечения','bind_autoHeal')
     ui:slider(heal,'Лечить ниже HP %','healBelow',5,95,5); ui:slider(heal,'Лечить до HP %','healUntil',10,100,5)
     ui:toggle(heal,'Reversed Cursed Technique','autoRCT'); ui:slider(heal,'Остаток энергии %','rctEnergy',0,90,5)
@@ -3806,7 +4089,7 @@ function Assist.new(api)
     local craftUI=ui:section(p,'РАСХОДНИКИ')
     ui:toggle(craftUI,'Крафт бинтов из травы','autoBandages'); ui:slider(craftUI,'Минимальный запас бинтов','bandageStock',0,30,1)
     local invInfo=ui:label(craftUI,'',12); invInfo.Size=UDim2.new(1,0,0,32)
-    local staff=ui:section(p,'ПЕРСОНАЛ')
+    local staff=ui:section(ctx:tab('Серверы'),'ПЕРСОНАЛ')
     ui:toggle(staff,'Уведомлять о персонале группы','staffNotify'); local staffInfo=ui:label(staff,'Группа 819859458 · ранг от 199',12)
     local focused=true; ctx:connect(input.WindowFocusReleased,function() focused=false end); ctx:connect(input.WindowFocused,function() focused=true end)
     local function allowed()
@@ -4066,6 +4349,65 @@ end
 return Servers
 
 end
+modules['Transfer'] = function()
+local Transfer={}
+-- The destination VM may run the queue before Players.LocalPlayer is ready.
+Transfer.source=[=[
+if not game:IsLoaded() then game.Loaded:Wait() end
+if game.GameId~=10771959469 then return end
+local players=game:GetService('Players')
+local limit=os.clock()+30
+while not players.LocalPlayer and os.clock()<limit do task.wait(.1) end
+if not players.LocalPlayer or not players.LocalPlayer:WaitForChild('PlayerGui',20) then return end
+local env=(getgenv and getgenv()) or _G
+local function running()
+    local api=env.CalamityObsidian
+    return api and api.alive and api.job==game.JobId
+end
+if running() or env.ObsidianStarting==game.JobId then return end
+env.ObsidianStarting=game.JobId
+local ok,err=pcall(function()
+    local url='https://raw.githubusercontent.com/Gor1K349/translate/calamity-1.7.0/calamity.lua'
+    local fn=assert(loadstring(game:HttpGet(url)))
+    if not running() then fn() end
+end)
+env.ObsidianStarting=nil
+if not ok then warn('[CalamityObsidian] Teleport reload failed',err) end
+]=]
+function Transfer.mount(api,ui,page)
+    local state,ctx=api.state,api.window
+    local box=ui:section(page,'ПЕРЕХОД МЕЖДУ СЕРВЕРАМИ')
+    local queue=queue_on_teleport or queueonteleport
+    local toggle=ui:toggle(box,'Автозапуск после перехода','autoTeleport')
+    local info=ui:label(box,'',13)
+    info.TextWrapped=true; info.Size=UDim2.new(1,0,0,40)
+    if type(queue)~='function' or game.GameId~=10771959469 then
+        info.Text='Автозапуск недоступен. Нужны Calamity и поддержка queue_on_teleport.'
+        ui:disabled(toggle,info.Text)
+        return
+    end
+    local queued=false
+    local function refresh()
+        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.7.0 из GitHub.' or 'Автозапуск отключён.'
+    end
+    refresh()
+    state:subscribe(function(k) if k=='autoTeleport' then refresh() end end)
+    ctx:connect(game:GetService('Players').LocalPlayer.OnTeleport,function(stage)
+        if stage==Enum.TeleportState.Failed then queued=false; refresh();return end
+        if queued or not api.alive or not state:get('autoTeleport') then return end
+        if stage~=Enum.TeleportState.Started and stage~=Enum.TeleportState.InProgress then return end
+        queued=true
+        local ok,result=pcall(queue,Transfer.source)
+        if not ok or result==false then
+            queued=false; info.Text='Не удалось поставить автозапуск в очередь.'
+            return
+        end
+        state:save()
+        info.Text='Автозапуск готов. Ожидание сервера…'
+    end)
+end
+return Transfer
+end
 modules['Main'] = function()
 local State=import('State')
 local Window=import('Window')
@@ -4095,7 +4437,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,version='1.6.13'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.7.0'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
@@ -4147,7 +4489,9 @@ ui:tip(customTextColor,'Применяется, когда синхрониза�
 local function updateTextControl() customTextColor.TextEditable=not state:get('syncColor'); customTextColor.TextColor3=state:get('syncColor') and ui.colors.muted or ui.colors.text end
 state:subscribe(function(k) if k=='syncColor' then updateTextControl() end end); updateTextControl()
 p=ctx:tab('Мир')
-import('Servers').mount(api,ui,p)
+local servers=ctx:tab('Серверы')
+import('Servers').mount(api,ui,servers)
+import('Transfer').mount(api,ui,servers)
 local graphics=ui:section(p,'ГРАФИКА')
 ui:toggle(graphics,'Fullbright','fullbright')
 ui:slider(graphics,'Освещение теней','lightLevel',100,255,5)
@@ -4234,6 +4578,9 @@ api.assist=import('Assist').new(api)
 api.tools=import('Tools').new(api)
 p=ctx:tab('Настройки')
 local guiSettings=ui:section(p,'ОКНО И ПРОФИЛЬ')
+ui:dropdown(guiSettings,'Вид меню','skin',State.skins)
+local skinHint=ui:label(guiSettings,'Obsidian · боковое меню     Graphite · компактное     Lagoon · сверху',13)
+skinHint.TextWrapped=true; skinHint.Size=UDim2.new(1,0,0,36)
 ui:hotkey(guiSettings,'Скрыть / показать','hotkey')
 ui:input(guiSettings,'Название профиля','profile')
 ui:button(guiSettings,'Сохранить настройки',function() local _,m=state:save(); message(m) end)
