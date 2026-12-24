@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.7.2 / standalone bundle
+-- Calamity Obsidian 1.7.3 / standalone bundle
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -19,6 +19,7 @@ State.defaults = {
     profile='default', bindings={}, bindingCategory='items', bindingPath='', bindingName='', objectSearch='',
     targetSearch='', onlySelected=false, selectedTargets={},
     levels=true, health=false, healthBar=false, espHz=30,
+    espPlateBackground=true,espPlateOutline=true,espOutlineWidth=1,espOutlineOpacity=90,
     espPlateSmooth=55,espPlateOpacity=80,espPlateSlot=8,espPlateX=0,espPlateY=0,
     paletteInitialized=true,useCategoryColors=true,
     espColor_players='#53C8FF',espColor_items='#5AE294',espColor_quest='#FFD255',espColor_npc='#D6DEE8',
@@ -88,7 +89,8 @@ function State.new()
         if k:sub(1,9)=='espColor_' then assert(v=='' or v:match('^#%x%x%x%x%x%x$'),'Expected #RRGGBB or empty') end
         if k=='espPlateSlot' then assert(v%1==0 and v>=1 and v<=9) end
         if k=='espPlateSmooth' then assert(v>=0 and v<=150) end
-        if k=='espPlateOpacity' then assert(v>=0 and v<=100) end
+        if k=='espPlateOpacity' or k=='espOutlineOpacity' then assert(v>=0 and v<=100) end
+        if k=='espOutlineWidth' then assert(v>=1 and v<=3 and v%1==0) end
         if k=='espPlateX' or k=='espPlateY' then assert(math.abs(v)<=300) end
         if k=='espHz' then assert(v>=10 and v<=60) end
         local limits={heavyLead={0,300},heavyCounterLead={20,350},dodgeLead={25,300},dodgeRange={4,30},dodgeCooldown={500,10000},counterRange={4,18},counterLead={20,350},chantDelay={80,500},healBelow={5,95},healUntil={10,100},rctEnergy={0,90},bandageStock={0,30},bankFree={0,20},bankKeep={0,100}}
@@ -639,7 +641,7 @@ function Window.new(state)
     end)
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.7.2',15)
+    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.7.3',15)
     title.Font=Enum.Font.SourceSansBold; title.TextColor3=c.line; title.Size=UDim2.fromOffset(268,38)
     local current=ui:label(bar,'',14)
     current.Position=UDim2.fromOffset(268,0); current.Size=UDim2.new(1,-368,1,0)
@@ -735,7 +737,7 @@ function Window.new(state)
         title.Size=UDim2.fromOffset(268,folio and 52 or 38)
         title.Font=folio and Enum.Font.Antique or signal and Enum.Font.Code or Enum.Font.SourceSansBold
         title.TextSize=folio and 25 or signal and 16 or 15
-        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.7.2'
+        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.7.3'
         title.TextColor3=c.line
         current.Size=UDim2.new(1,folio and -510 or -368,1,0)
         current.TextTruncate=Enum.TextTruncate.AtEnd
@@ -1324,11 +1326,17 @@ local light=Color3.fromHex('F3F6FA')
 local function label(panel,name)
     local line=Instance.new('TextLabel')
     line.Name=name;line:SetAttribute('ObsidianOwned',true);line.AutoLocalize=false
-    line.BackgroundTransparency=1;line.BorderSizePixel=0;line.Text=''
+    line.BackgroundTransparency=1;line.BorderSizePixel=0;line.Text='';line.TextStrokeTransparency=1
     line.TextWrapped=false;line.TextTruncate=Enum.TextTruncate.AtEnd
     line.TextXAlignment=Enum.TextXAlignment.Center;line.ZIndex=5
     line.Parent=panel
     return line
+end
+local function newOutline(line)
+    local stroke=Instance.new('UIStroke')
+    stroke.ApplyStrokeMode=Enum.ApplyStrokeMode.Contextual
+    stroke.Enabled=false;stroke.Parent=line
+    return stroke
 end
 function Plate.new(parent)
     local panel=Instance.new('Frame')
@@ -1337,7 +1345,9 @@ function Plate.new(parent)
     local stripe=Instance.new('Frame')
     stripe.Name='Category';stripe.BorderSizePixel=0;stripe.ZIndex=5
     stripe.Size=UDim2.new(0,2,1,0);stripe.Parent=panel
-    return {panel=panel,stripe=stripe,title=label(panel,'Title'),detail=label(panel,'Details')}
+    local title,detail=label(panel,'Title'),label(panel,'Details')
+    return {panel=panel,stripe=stripe,title=title,detail=detail,
+        outlines={newOutline(title),newOutline(detail)}}
 end
 function Plate.style(p,style,tint)
     local ink=style.syncColor and tint or style.textColor
@@ -1347,9 +1357,12 @@ function Plate.style(p,style,tint)
     p.stripe.BackgroundColor3=tint;p.stripe.Visible=style.opacity>0
     p.title.TextColor3=ink;p.detail.TextColor3=ink
     local outline=pale and light or dark
-    local stroke=style.opacity<45 and .08 or .75
-    p.title.TextStrokeColor3=outline;p.detail.TextStrokeColor3=outline
-    p.title.TextStrokeTransparency=stroke;p.detail.TextStrokeTransparency=stroke
+    for _,stroke in ipairs(p.outlines) do
+        stroke.Color=outline
+        stroke.Thickness=style.outlineWidth
+        stroke.Transparency=1-style.outlineOpacity/100
+        stroke.Enabled=style.outline and style.outlineOpacity>0
+    end
     if p.font~=style.font or p.size~=style.fontSize then
         p.font=style.font;p.size=style.fontSize;p.reflow=true
         p.title.Font=p.font;p.detail.Font=p.font
@@ -1513,7 +1526,11 @@ function Plate.controls(ui,section,state)
         state:set('espPlateSlot',8);state:set('espPlateX',0);state:set('espPlateY',0)
     end)
     ui:slider(section,'Плавность, мс','espPlateSmooth',0,150,5)
+    ui:toggle(section,'Фон плашки','espPlateBackground')
     ui:slider(section,'Непрозрачность фона, %','espPlateOpacity',0,100,5)
+    ui:toggle(section,'Обводка текста','espPlateOutline')
+    ui:slider(section,'Толщина обводки, пикс.','espOutlineWidth',1,3,1)
+    ui:slider(section,'Непрозрачность обводки, %','espOutlineOpacity',0,100,5)
 end
 return Plate
 end
@@ -1541,7 +1558,8 @@ function ESP.new(state,ctx,registry,selection)
     local root=Instance.new('ScreenGui'); root.Name='ObsidianESP'; root.IgnoreGuiInset=true; root.ResetOnSpawn=false; root.DisplayOrder=2900; root.Parent=ctx.gui.Parent
     local highlights=Instance.new('Folder'); highlights.Name='ObsidianLocalHighlights'; highlights.Parent=workspace
     local style,revision,plates={},0,{}
-    local styleKeys={espPlateOpacity=true,useCategoryColors=true,color=true,textColor=true,syncColor=true,thickness=true,style=true,fill=true,font=true,fontSize=true,names=true,distances=true,levels=true,health=true,healthBar=true}
+    local styleKeys={espPlateBackground=true,espPlateOutline=true,espOutlineWidth=true,espOutlineOpacity=true,
+        espPlateOpacity=true,useCategoryColors=true,color=true,textColor=true,syncColor=true,thickness=true,style=true,fill=true,font=true,fontSize=true,names=true,distances=true,levels=true,health=true,healthBar=true}
     local function placement()
         local v=state.values
         style.slot=v.espPlateSlot
@@ -1555,7 +1573,10 @@ function ESP.new(state,ctx,registry,selection)
     end)
     local function refreshStyle()
         local v=state.values
-        style.opacity=v.espPlateOpacity
+        style.opacity=v.espPlateBackground and v.espPlateOpacity or 0
+        style.outline=v.espPlateOutline
+        style.outlineWidth=v.espOutlineWidth
+        style.outlineOpacity=v.espOutlineOpacity
         local ok,tint=pcall(Color3.fromHex,v.color); style.color=ok and tint or Color3.fromHex('B65353')
         local textOK,textColor=pcall(Color3.fromHex,v.textColor); style.textColor=v.syncColor and style.color or (textOK and textColor or Color3.new(1,1,1))
         style.thickness=math.clamp(v.thickness,1,6); style.mode=v.style
@@ -4971,7 +4992,7 @@ function Transfer.mount(api,ui,page)
     end
     local queued=false
     local function refresh()
-        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.7.2 из GitHub.' or 'Автозапуск отключён.'
+        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.7.3 из GitHub.' or 'Автозапуск отключён.'
     end
     refresh()
     state:subscribe(function(k) if k=='autoTeleport' then refresh() end end)
@@ -5020,7 +5041,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.7.2'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.7.3'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
