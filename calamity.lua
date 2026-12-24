@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.7.7 / standalone bundle
+-- Calamity Obsidian 1.7.8 / standalone bundle
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -29,7 +29,7 @@ State.defaults = {
     lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
     attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,partyCheck=true,fightPlayers=false,fightRange=18,
     pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageRange=350,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
-    parryMode='Старая',weaponGuard=true,rushRange=21,chainGuard=true,ogiDefense=true,reserveParry=true,dodgeBurst=false,autoDodge=false,bind_autoDodge='—',dodgeLead=145,dodgeCooldown=3500,dodgeRange=12,dodgeHeavyOnly=false,
+    parryMode='Старая',weaponGuard=true,rushRange=21,chainGuard=true,ogiDefense=true,reserveParry=true,dodgeBurst=false,autoDodge=false,bind_autoDodge='—',dodgeLead=145,dodgeHold=43,dodgeQuickFallback=true,dodgeCooldown=3500,dodgeRange=12,dodgeHeavyOnly=false,
     uprootDefense=false,checkCharge=true,heavyLead=110,heavyCounterLead=190,heldCounter=true,delayedCuts=true,
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     autoBlackFlash=false,bind_autoBlackFlash='—',flashOffset=0,autoDefend=false,defenseMode='Parry',defenseFallback='Block',defenseCritical='Parry',dodgeDirection='Back',
@@ -95,7 +95,7 @@ function State.new()
         if k=='espOutlineWidth' then assert(v>=1 and v<=3 and v%1==0) end
         if k=='espPlateX' or k=='espPlateY' then assert(math.abs(v)<=300) end
         if k=='espHz' then assert(v>=10 and v<=60) end
-        local limits={rushRange={4,30},heavyLead={0,300},heavyCounterLead={20,350},dodgeLead={25,300},dodgeRange={4,30},dodgeCooldown={500,10000},counterRange={4,18},counterLead={20,350},chantDelay={80,500},healBelow={5,95},healUntil={10,100},rctEnergy={0,90},bandageStock={0,30},bankFree={0,20},bankKeep={0,100}}
+        local limits={rushRange={4,30},heavyLead={0,300},heavyCounterLead={20,350},dodgeLead={25,300},dodgeHold={25,90},dodgeRange={4,30},dodgeCooldown={500,10000},counterRange={4,18},counterLead={20,350},chantDelay={80,500},healBelow={5,95},healUntil={10,100},rctEnergy={0,90},bandageStock={0,30},bankFree={0,20},bankKeep={0,100}}
         if limits[k] then assert(v>=limits[k][1] and v<=limits[k][2],'Invalid setting range') end
         if k=='selectedTargets' then for key,selected in pairs(v) do assert(type(key)=='string' and type(selected)=='boolean','Invalid selected target') end end
         self.values[k]=v
@@ -650,7 +650,7 @@ function Window.new(state)
     end)
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.7.7',15)
+    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.7.8',15)
     title.Font=Enum.Font.SourceSansBold; title.TextColor3=c.line; title.Size=UDim2.fromOffset(268,38)
     local current=ui:label(bar,'',14)
     current.Position=UDim2.fromOffset(268,0); current.Size=UDim2.new(1,-368,1,0)
@@ -746,7 +746,7 @@ function Window.new(state)
         title.Size=UDim2.fromOffset(268,folio and 52 or 38)
         title.Font=folio and Enum.Font.Antique or signal and Enum.Font.Code or Enum.Font.SourceSansBold
         title.TextSize=folio and 25 or signal and 16 or 15
-        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.7.7'
+        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.7.8'
         title.TextColor3=c.line
         current.Size=UDim2.new(1,folio and -510 or -368,1,0)
         current.TextTruncate=Enum.TextTruncate.AtEnd
@@ -2691,7 +2691,7 @@ function Recorder.new(api,page,metrics)
     local help=ui:label(section,'Включи запись перед боем. После выключения отправь JSON для анализа. Запись не меняет тайминги автоматически.',12)
     help.TextWrapped=true;help.Size=UDim2.new(1,0,0,42)
     local recordedSettings={'autoParry','autoCounter','autoDodge','autoBurst','leadMs','heavyLead','counterLead','heavyCounterLead',
-        'dodgeLead','dodgeCooldown','dodgeRange','dodgeHeavyOnly','dodgeBurst','reserveParry','parryMode','weaponGuard','rushRange','chainGuard','ogiDefense','hitTimes','earlyMs','pvpLatency','fightRange','counterRange','holdMs',
+        'dodgeLead','dodgeHold','dodgeQuickFallback','dodgeCooldown','dodgeRange','dodgeHeavyOnly','dodgeBurst','reserveParry','parryMode','weaponGuard','rushRange','chainGuard','ogiDefense','hitTimes','earlyMs','pvpLatency','fightRange','counterRange','holdMs',
         'holdThroughHit','delayedCuts','checkCharge','heldCounter','adaptiveM1','interrupt','assetTimings','partyCheck','fightPlayers'}
     local function emit(s,event)
         if not s.running then return end
@@ -2919,6 +2919,13 @@ function Recorder.new(api,page,metrics)
         if v.decisions[key] then return end
         v.decisions[key]=true
         identify(session,v,{type='defense_decision',id=v.id,index=index,reason=reason,remainingMs=rounded(left),distance=rounded(distance),dot=rounded(dot)})
+    end
+    function self:qInput(action,pulse,processed,moving)
+        local session=self.session
+        if not session or not session.running then return end
+        local v=pulse and pulse.v
+        identify(session,v,{type='dodge_input',action=action,id=v and v.id,index=pulse and pulse.index,
+            elapsedMs=pulse and rounded((os.clock()-pulse.at)*1000),processed=processed,moving=moving})
     end
     function self:parry(kind,id,left,v,index)
         local s=self.session
@@ -3216,7 +3223,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   for h,w in pairs(hp) do w.conn:Disconnect() hp[h]=nil end
   for t in pairs(watch) do detach(t) end table.clear(events)
   table.clear(tracks)
-  self.kickAt,self.dashAt,self.pressureAt=nil,nil,nil
+  self.kickAt,self.dashAt,self.pressureAt,self.stunTrack=nil,nil,nil,nil
   char,animator,pending,last,expires=nil,nil,nil,nil,nil
   self.total=0 label.Visible=false
  end
@@ -3248,7 +3255,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   elseif key=="72679704918800" then self.dashAt=os.clock() signal="dash"
   elseif parries[key] then signal="parry"
   elseif blocks[key] then signal="block"
-  elseif stuns[key] then signal="stun" end
+  elseif stuns[key] then self.stunTrack=t signal="stun" end
   if signal=="stun" or signal=="block" then self.pressureAt=os.clock() end
   if signal and self.onDefense then self.onDefense(signal,key) end
   if swings[key] and verifyUntil and os.clock()<=verifyUntil then
@@ -3501,6 +3508,7 @@ function Response.advance(v,pos,speed,impact,now)
     v.guardUntil=nil
     v.fired[1]=nil
     v.tried=nil
+    v.failedQ=nil
     v.decisions=nil
     return true
 end
@@ -3701,15 +3709,17 @@ function Tools.new(api)
     ui:toggle(fight,'Пропускать союзников','partyCheck')
     ui:slider(fight,'Радиус защиты, studs','fightRange',4,80,1)
     local feedback=ui:label(fight,'',13)
-    feedback.TextWrapped=true; feedback.Size=UDim2.new(1,0,0,36)
+    feedback.TextWrapped=true; feedback.Size=UDim2.new(1,0,0,58)
     local dodge=ui:section(defense,'УКЛОНЕНИЕ  /  Q')
     ui:toggle(dodge,'Только R и зажатые удары','dodgeHeavyOnly')
     ui:toggle(dodge,'Уклоняться от Burst','dodgeBurst')
     ui:slider(dodge,'Дистанция, studs','dodgeRange',4,30,1)
     ui:slider(dodge,'Опережение Q, мс','dodgeLead',25,300,5)
+    ui:slider(dodge,'Удержание Q, мс','dodgeHold',25,90,1)
+    ui:toggle(dodge,'Раньше перейти к F, если нет ввода Q','dodgeQuickFallback')
     ui:slider(dodge,'Пауза между Q, мс','dodgeCooldown',500,10000,50)
-    local hint=ui:label(dodge,'Направление задают клавиши движения. Если рывок не начался, включённое парирование подстрахует удар.',13)
-    hint.TextWrapped=true; hint.Size=UDim2.new(1,0,0,42)
+    local hint=ui:label(dodge,'С запасом на F опережение Q должно быть от 130 мс. Без сигнала ввода переход к F возможен через 60 мс. Направление задаёшь сам.',13)
+    hint.TextWrapped=true; hint.Size=UDim2.new(1,0,0,62)
     local heavy=ui:section(defense,'СИЛЬНЫЕ УДАРЫ  /  R И УДЕРЖАНИЕ M1–M4')
     ui:toggle(heavy,'Отслеживать паузу замаха','checkCharge')
     ui:toggle(heavy,'Counter Kick после паузы','heldCounter')
@@ -4041,30 +4051,98 @@ function Tools.new(api)
     end
     local dashDown,dashUpAt,lastDash=false,0,-math.huge
     local pending,lockUntil=nil,0
+    local qPulse,qFault,qReleaseFailures=nil,false,0
+    local qInputReliable=true
+    self.metrics.dodgeInputs,self.metrics.dodgeStarts=0,0
+    local function logQ(action,pulse,processed)
+        if not s:get('recordAttacks') then return end
+        local movement=ownHum and ownHum.MoveDirection
+        self.recorder:qInput(action,pulse,processed,movement and movement.Magnitude>0)
+    end
+    local function sampleQ()
+        if qPulse and not qPulse.keyDown and input:IsKeyDown(Enum.KeyCode.Q) then
+            qPulse.keyDown=true
+            logQ('key_down',qPulse)
+        end
+    end
+    local function observeQInput(began,used)
+        local now,p=os.clock(),qPulse
+        if began then
+            if input:GetFocusedTextBox() or not focused or ctx.captureKey then return end
+            if p and not p.began and not p.ended and now-p.at<=.105 and (not p.up or now-p.up<=.02) then
+                p.began=true
+                self.metrics.dodgeInputs+=1
+                logQ('began',p,used)
+            elseif not used then
+                lastDash=now
+                if not dashDown then qPulse=nil end
+                logQ('standalone',nil,used)
+            end
+        elseif p and not p.ended and now-p.at<=.25 then
+            p.ended=true
+            logQ('ended',p,used)
+        end
+    end
+    local function observeDash()
+        local p=qPulse
+        if not p or p.animation or os.clock()-p.at>.25 then return end
+        p.animation=true
+        self.metrics.dodgeStarts+=1
+        logQ('animation',p)
+        -- Some input backends may produce a dash without a visible key event.
+        if not p.began and not p.keyDown and not input:IsKeyDown(Enum.KeyCode.Q) then qInputReliable=false end
+    end
     local function releaseQ()
         if not dashDown then return end
+        sampleQ()
         local ok,result=pcall(sendUp,0x51)
-        dashDown=not ok or result==false
-        if dashDown then capable=false;flash('Ошибка отпускания Q') end
+        if (ok and result~=false) or (qPulse and qPulse.ended and not input:IsKeyDown(Enum.KeyCode.Q)) then
+            dashDown=false
+            qReleaseFailures=0
+            if qPulse then qPulse.up=os.clock();logQ('release',qPulse) end
+            return
+        end
+        qReleaseFailures+=1
+        if qReleaseFailures>=3 then
+            dashDown=false
+            qFault=true
+            logQ('release_failed',qPulse)
+            flash('Ошибка Q · нажми и отпусти Q вручную')
+        else
+            dashUpAt=0
+        end
     end
     local misses,limitedUntil={counter=0,dodge=0},{counter=0,dodge=0}
     local function cancelAction(reason)
         local a=pending
         if a then
             pending=nil
+            if a.kind=='dodge' then releaseQ() end
             self.recorder:decision(a.v,a.index,a.kind..'_'..reason)
         end
     end
     local function resetDefense()
-        release(); releaseQ()
-        cancelAction('cancelled');lockUntil=0
+        release()
+        cancelAction('cancelled')
+        releaseQ()
+        qPulse=nil;lockUntil=0
         misses.counter,misses.dodge=0,0
         limitedUntil.counter,limitedUntil.dodge=0,0
     end
     ctx:connect(input.WindowFocusReleased,function() focused=false;resetDefense() end)
     ctx:connect(input.WindowFocused,function() focused=true end)
     ctx:connect(input.InputBegan,function(i,used)
-        if i.KeyCode==Enum.KeyCode.Q and not used and not input:GetFocusedTextBox() then lastDash=os.clock() end
+        if i.KeyCode==Enum.KeyCode.Q then observeQInput(true,used) end
+    end)
+    ctx:connect(input.InputEnded,function(i,used)
+        if i.KeyCode==Enum.KeyCode.Q then
+            observeQInput(false,used)
+            if not input:IsKeyDown(Enum.KeyCode.Q) then
+                dashDown=false
+                qFault=false
+                qReleaseFailures=0
+            end
+        end
     end)
     ctx:connect(me.CharacterRemoving,function()
         resetDefense();lastDash=-math.huge;disconnect()
@@ -4074,7 +4152,7 @@ function Tools.new(api)
     combat.onDefense=function(signal,id)
         self.recorder:signal(signal,id)
         local kind
-        if signal=='dash' then kind='dodge'
+        if signal=='dash' then kind='dodge';observeDash()
         elseif signal=='counter_windup' or signal=='counter_kick' then kind='counter' end
         if kind then misses[kind]=0;limitedUntil[kind]=0 end
     end
@@ -4096,7 +4174,8 @@ function Tools.new(api)
     end
     local function canDodge(now,distance,v)
         local ch=me.Character
-        if not s:get('autoDodge') or not capable or not ch or distance>s:get('dodgeRange') then return false end
+        if not s:get('autoDodge') or not capable or qFault or not ch or distance>s:get('dodgeRange') then return false end
+        if combat.stunTrack and combat.stunTrack.IsPlaying and s:get('reserveParry') and s:get('autoParry') then return false end
         if v.id=='76378206596976' then
             if not s:get('dodgeBurst') then return false end
         elseif s:get('dodgeHeavyOnly') and not (critical[v.id] or v.charged) then return false end
@@ -4139,6 +4218,14 @@ function Tools.new(api)
         local stamp=combat.dashAt
         if kind=='counter' then stamp=combat.kickAt end
         local result=Response.ack(a,stamp,now,left or 0)
+        if kind=='dodge' and result=='waiting' and a.guard and s:get('autoParry') and s:get('reserveParry') then
+            if combat.stunTrack and combat.stunTrack.IsPlaying then
+                result='interrupted'
+            elseif s:get('dodgeQuickFallback') and qInputReliable and now-a.at>=.06 and qPulse and qPulse.at==a.at
+                and not qPulse.began and not qPulse.keyDown and not input:IsKeyDown(Enum.KeyCode.Q) then
+                result='no_input'
+            end
+        end
         if not left or left<0 then
             cancelAction(result=='confirmed' and 'confirmed' or 'ended')
             return false
@@ -4146,17 +4233,17 @@ function Tools.new(api)
         local urgent=nextLeft and (nextActor~=v or nextIndex~=a.index) and nextLeft<left and nextLeft<=120
         if result=='waiting' then
             if not urgent then return true end
-            if dashDown then releaseQ() end
             cancelAction('preempted')
             return false
         end
         pending=nil
+        if kind=='dodge' and (urgent or result~='confirmed') then releaseQ() end
         if result=='confirmed' then
             v.fired[a.index]=true
             if not urgent then lockUntil=now+math.min(left/1000,.25) end
         else
             self.metrics.fallbacks+=1
-            if a.guard then
+            if a.guard and result~='interrupted' then
                 misses[kind]+=1
                 if misses[kind]>=2 then misses[kind]=0;limitedUntil[kind]=now+6 end
             end
@@ -4175,7 +4262,8 @@ function Tools.new(api)
     end
     local function predict(now,root)
         local pressDistance,pressTrack,pressRaw
-        if dashDown and (now>=dashUpAt or not root or not ready()) then releaseQ() end
+        if dashDown then sampleQ() end
+        if dashDown and (now>=dashUpAt or not root or not ready() or ctx.window.Visible or s:get('freeCam')) then releaseQ() end
         if not root or not ownHum or ownHum.Health<=0 or ownHum.Parent~=me.Character then
             resetDefense();alert.Visible=false;return
         end
@@ -4279,7 +4367,6 @@ function Tools.new(api)
             if pending.kind=='counter' then stamp=combat.kickAt end
             if not stamp or stamp<pending.at then
                 cancelAction('chain_guard')
-                if dashDown then releaseQ() end
             end
         end
         if checkAction(now,pressActor,pressIndex,pressTime) or now<lockUntil or now<burstLock or dashDown then return end
@@ -4314,7 +4401,7 @@ function Tools.new(api)
             and pressTrack.TimePosition*1000<Response.freeze[key]
         if beforeFreeze and not s:get('hitTimes')[key] then return end
         local free=not down and not input:IsKeyDown(Enum.KeyCode.F)
-        local manualQ=s:get('autoDodge') and input:IsKeyDown(Enum.KeyCode.Q)
+        local manualQ=s:get('autoDodge') and not qFault and input:IsKeyDown(Enum.KeyCode.Q)
         if s:get('recordAttacks') and pressTime<=180 then
             local why=manualQ and 'q_down' or (not down and not free and 'f_down') or (pressure and 'chain_guard')
             if why then self.recorder:decision(pressActor,pressIndex,why,pressTime,pressDistance) end
@@ -4328,18 +4415,23 @@ function Tools.new(api)
             if pressTime<=180 then self.recorder:decision(pressActor,pressIndex,'own_windup',pressTime,pressDistance) end
         end
         local dodgeLead=s:get('dodgeLead')
-        if optional and not (prefer and route=='Counter')
+        if optional and pressActor.failedQ~=pressIndex and not (prefer and route=='Counter')
             and (melee[key] or burstSkills[key] or key=='76378206596976' or Response.kukuru[key] or route=='Q')
             and canDodge(now,pressDistance,pressActor) and Response.budget(pressTime,dodgeLead,guard,now<limitedUntil.dodge) then
             if pressTime>dodgeLead then return end
+            -- InputBegan can run synchronously inside the keypress call.
+            local sentAt=os.clock()
+            qPulse={at=sentAt,v=pressActor,index=pressIndex}
+            self.metrics.dodges+=1
+            logQ('attempt',qPulse)
             local ok,result=pcall(sendDown,0x51)
-            if ok and result~=false then
-                lastDash=now;dashDown=true;dashUpAt=now+.043
-                self.metrics.dodges+=1
-                watchAction('dodge',pressActor,pressIndex,pressTrack,now,pressTime,pressDistance,guard)
+            if (ok and result~=false) or (qPulse and qPulse.began) or input:IsKeyDown(Enum.KeyCode.Q) then
+                lastDash=sentAt;dashDown=true;dashUpAt=sentAt+s:get('dodgeHold')/1000
+                watchAction('dodge',pressActor,pressIndex,pressTrack,sentAt,pressTime,pressDistance,guard)
                 return
             end
-            lastDash=now
+            pressActor.failedQ=pressIndex
+            qPulse=nil
             self.recorder:decision(pressActor,pressIndex,'dodge_failed',pressTime,pressDistance)
         end
         if optional and not (prefer and route=='Q') and s:get('autoCounter') and melee[key] and pressDistance<=s:get('counterRange')
@@ -4422,7 +4514,10 @@ function Tools.new(api)
             combat.pressureAt=nil
             for _,v in pairs(active) do v.guardUntil=nil end
         end
-        if k=='autoDodge' and not s:get(k) then releaseQ() end
+        if k=='autoDodge' and not s:get(k) then
+            if pending and pending.kind=='dodge' then cancelAction('cancelled') else releaseQ() end
+            qPulse=nil
+        end
         if k=='hitTimes' or k=='assetTimings' or k=='delayedCuts' or k=='uprootDefense' then
             table.clear(active)
             refresh()
@@ -4456,6 +4551,7 @@ function Tools.new(api)
     ctx:connect(run.Heartbeat,function(dt)
         if not self.alive then return end
         local now=os.clock()
+        if qPulse and now-qPulse.at>.25 and not dashDown then qPulse=nil end
         combat:update(now)
         if note.Visible and now>untilTime then note.Visible=false end
         timer=timer+dt;details=details+dt
@@ -4469,15 +4565,27 @@ function Tools.new(api)
             local ok,ping=pcall(function() return me:GetNetworkPing() end)
             pv.ms=ok and math.clamp(math.round(ping*500),0,60) or 0
             local remaining=dashRemaining(now)
-            local dashState=not s:get('autoDodge') and 'выкл' or not capable and 'ввод недоступен' or qReserved and 'клавиша занята' or remaining>0 and string.format('пауза %.1f с',remaining) or 'готово'
-            feedback.Text=string.format('Q · %s    /    Нажатий Q %d    /    Нажатий F %d\nПосле паузы %d    /    Без подтверждения %d',dashState,self.metrics.dodges,self.metrics.presses,self.metrics.resumed,self.metrics.fallbacks)
+            local guard=s:get('autoParry') and s:get('reserveParry')
+            local dashState=not s:get('autoDodge') and 'выкл' or qFault and 'отпусти Q вручную'
+                or not capable and 'ввод недоступен' or qReserved and 'клавиша занята'
+                or guard and s:get('dodgeLead')<130 and 'нужно от 130 мс'
+                or guard and now<limitedUntil.dodge and s:get('dodgeLead')<180 and 'приоритет F'
+                or remaining>0 and string.format('пауза %.1f с',remaining)
+                or guard and s:get('dodgeQuickFallback') and not qInputReliable and 'полное ожидание' or 'готово'
+            feedback.Text=string.format('Q · %s\nПопытки %d · InputBegan %d · рывки %d\nF %d · после паузы %d · без подтверждения %d',
+                dashState,self.metrics.dodges,self.metrics.dodgeInputs,self.metrics.dodgeStarts,
+                self.metrics.presses,self.metrics.resumed,self.metrics.fallbacks)
             stats.Text=string.format('PvP · известных %d · поздних %d · F %d · поправка %d мс\nНеизвестных Action %d · ID %s',pv.known,pv.late,pv.press,s:get('pvpLatency') and pv.ms or 0,pv.unknown,pv.unknownId)
             if ctx.window.Visible and s:get('tab')=='Билд' then analyze() end
             if not capable then refresh() end
         end
         if down or dashDown or pending or next(active) or now<=burstDue or alert.Visible then predict(now,origin()) end
     end)
-    function self:stop() self.alive=false;combat.stop();resetDefense();self.recorder:stop('script_stop');disconnect() end
+    function self:stop()
+        self.alive=false;combat.stop();resetDefense()
+        for _=1,2 do if dashDown then releaseQ() end end
+        self.recorder:stop('script_stop');disconnect()
+    end
     return self
 end
 return Tools
@@ -5325,7 +5433,7 @@ function Transfer.mount(api,ui,page)
     end
     local queued=false
     local function refresh()
-        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.7.7 из GitHub.' or 'Автозапуск отключён.'
+        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.7.8 из GitHub.' or 'Автозапуск отключён.'
     end
     refresh()
     state:subscribe(function(k) if k=='autoTeleport' then refresh() end end)
@@ -5487,7 +5595,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.7.7'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.7.8'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
