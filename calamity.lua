@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.7.8 / standalone bundle
+-- Calamity Obsidian 1.7.9 / standalone bundle
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -28,7 +28,7 @@ State.defaults = {
     espColor_zones='#2BDDD2',espColor_shrines='#FF8CC6',espColor_bossGates='#9EABFF',
     lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
     attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,partyCheck=true,fightPlayers=false,fightRange=18,
-    pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageRange=350,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
+    pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,parryFlash=false,bind_parryFlash='—',clickMs=35,damageCounter=false,damageRange=350,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
     parryMode='Старая',weaponGuard=true,rushRange=21,chainGuard=true,ogiDefense=true,reserveParry=true,dodgeBurst=false,autoDodge=false,bind_autoDodge='—',dodgeLead=145,dodgeHold=43,dodgeQuickFallback=true,dodgeCooldown=3500,dodgeRange=12,dodgeHeavyOnly=false,
     uprootDefense=false,checkCharge=true,heavyLead=110,heavyCounterLead=190,heldCounter=true,delayedCuts=true,
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
@@ -650,7 +650,7 @@ function Window.new(state)
     end)
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.7.8',15)
+    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.7.9',15)
     title.Font=Enum.Font.SourceSansBold; title.TextColor3=c.line; title.Size=UDim2.fromOffset(268,38)
     local current=ui:label(bar,'',14)
     current.Position=UDim2.fromOffset(268,0); current.Size=UDim2.new(1,-368,1,0)
@@ -746,7 +746,7 @@ function Window.new(state)
         title.Size=UDim2.fromOffset(268,folio and 52 or 38)
         title.Font=folio and Enum.Font.Antique or signal and Enum.Font.Code or Enum.Font.SourceSansBold
         title.TextSize=folio and 25 or signal and 16 or 15
-        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.7.8'
+        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.7.9'
         title.TextColor3=c.line
         current.Size=UDim2.new(1,folio and -510 or -368,1,0)
         current.TextTruncate=Enum.TextTruncate.AtEnd
@@ -2690,7 +2690,7 @@ function Recorder.new(api,page,metrics)
     end)
     local help=ui:label(section,'Включи запись перед боем. После выключения отправь JSON для анализа. Запись не меняет тайминги автоматически.',12)
     help.TextWrapped=true;help.Size=UDim2.new(1,0,0,42)
-    local recordedSettings={'autoParry','autoCounter','autoDodge','autoBurst','leadMs','heavyLead','counterLead','heavyCounterLead',
+    local recordedSettings={'autoParry','autoCounter','autoDodge','autoBurst','parryFlash','autoBlackFlash','flashOffset','smartClick','clickMs','leadMs','heavyLead','counterLead','heavyCounterLead',
         'dodgeLead','dodgeHold','dodgeQuickFallback','dodgeCooldown','dodgeRange','dodgeHeavyOnly','dodgeBurst','reserveParry','parryMode','weaponGuard','rushRange','chainGuard','ogiDefense','hitTimes','earlyMs','pvpLatency','fightRange','counterRange','holdMs',
         'holdThroughHit','delayedCuts','checkCharge','heldCounter','adaptiveM1','interrupt','assetTimings','partyCheck','fightPlayers'}
     local function emit(s,event)
@@ -2920,6 +2920,12 @@ function Recorder.new(api,page,metrics)
         v.decisions[key]=true
         identify(session,v,{type='defense_decision',id=v.id,index=index,reason=reason,remainingMs=rounded(left),distance=rounded(distance),dot=rounded(dot)})
     end
+    function self:charge(action,ms,elapsed,reason)
+        local session=self.session
+        if session and session.running then
+            emit(session,{type='parry_charge',action=action,targetMs=ms,elapsedMs=rounded(elapsed),reason=reason})
+        end
+    end
     function self:qInput(action,pulse,processed,moving)
         local session=self.session
         if not session or not session.running then return end
@@ -3113,7 +3119,10 @@ function Combat.controls(ui,page,defense)
  ui:toggle(f,"Ранний F во время удара · тест","interrupt")
  ui:slider(f,"Доп. опережение, мс","earlyMs",0,120,5)
  ui:toggle(f,"Один клик после парирования","smartClick")
- ui:slider(f,"Задержка клика, мс","clickMs",0,300,5)
+ ui:toggle(f,"Заряженный M1 после парирования","parryFlash")
+ ui:slider(f,"Задержка перед M1, мс","clickMs",0,300,5)
+ local hint=ui:label(f,"Заряженный M1 заменяет одиночный клик. Нужны F, анимация и звук парирования. Тайминг кольца см. в «Тактике».",12)
+ hint.TextWrapped=true;hint.AutomaticSize=Enum.AutomaticSize.Y
  local d=ui:section(page,"Счётчик урона")
  ui:toggle(d,"Урон за серию","damageCounter")
  ui:slider(d,"Радиус урона, studs","damageRange",25,1000,25)
@@ -3123,11 +3132,22 @@ function Combat.controls(ui,page,defense)
  ui:slider(d,"Смещение Y","damageY",-300,300,5)
  ui:input(d,"Цвет #RRGGBB","damageColor")
 end
-function Combat.new(api,ui,ready,release,isDown,flash)
+function Combat.new(api,ui,ready,release,isDown,flash,ring)
  local ctx,s=api.window,api.state
  local self={clicks=0,total=0,attempts=0}
  local label=ui:make("TextLabel",{Name="ComboDamage",Visible=false,BackgroundTransparency=1,AnchorPoint=Vector2.new(.5,.5),Size=UDim2.fromOffset(300,56),TextStrokeTransparency=.2,Font=Enum.Font.GothamBold,Text="",AutoLocalize=false},ctx.gui)
  local char,animator,conn,soundConn,pending,last,expires
+ local parryAnim,parrySound,opponent
+ local function followEnabled()
+  return s:get("smartClick") or s:get("parryFlash")
+ end
+ local function disarm()
+  last,pending,parryAnim,parrySound,opponent=nil,nil,nil,nil,nil
+ end
+ function self:interruptCharge(reason)
+  if s:get("parryFlash") then disarm() end
+  ring.cancel(reason)
+ end
  local hp,tracks={},{}
  local parries={}
  local rs=game:GetService("ReplicatedStorage")
@@ -3215,6 +3235,8 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   table.clear(losses)
   lastDamage=-math.huge
   releaseMouse()
+  disarm()
+  ring.cancel("reset")
   verifyUntil=nil
   attempt=nil
   if soundConn then soundConn:Disconnect() soundConn=nil end
@@ -3231,19 +3253,35 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   local h=char and char:FindFirstChildOfClass("Humanoid")
   return h and h.Health>0 and char==me.Character and ready() and not ctx.window.Visible
  end
- function self:arm()
-  if s:get("smartClick") and safe() then last=os.clock() pending=nil end
+ function self:arm(source)
+  if not followEnabled() or not safe() then return end
+  if not source and isDown() and last then return end
+  self:interruptCharge("defense")
+  last=os.clock()
+  pending,parryAnim,parrySound,opponent=nil,nil,nil,source
  end
  ctx:connect(input.InputBegan,function(i,used)
-  if i.KeyCode==Enum.KeyCode.F then self:arm() end
-  if i.UserInputType==Enum.UserInputType.MouseButton1 then last=nil pending=nil end
+  if i.KeyCode==Enum.KeyCode.F and (not used or not s:get("parryFlash")) then self:arm() end
+  if i.KeyCode==Enum.KeyCode.Q and not used then self:interruptCharge("dodge") end
+  if i.UserInputType==Enum.UserInputType.MouseButton1 then disarm() end
  end)
- ctx:connect(input.WindowFocusReleased,function() releaseMouse() last=nil pending=nil end)
- local function confirm()
-  if not last or os.clock()-last>.65 or not safe() or not s:get("smartClick") then return end
+ ctx:connect(input.WindowFocusReleased,function() releaseMouse() disarm() end)
+ s:subscribe(function(k)
+  if k=="parryFlash" or (k=="smartClick" and not s:get("parryFlash")) then disarm() end
+ end)
+ local function confirm(signal)
+  local now=os.clock()
+  if not last or now-last>.65 or not safe() or not followEnabled() then return end
+  if s:get("parryFlash") then
+   -- The two PvP captures paired local animation and root sound within 0..8 ms.
+   -- Allow scheduling jitter, but never use an unpaired animation to charge.
+   if signal=="animation" then parryAnim=now else parrySound=now end
+   if not parryAnim or not parrySound or math.abs(parryAnim-parrySound)>.05 then return end
+   ring.log("paired",nil,math.abs(parryAnim-parrySound)*1000)
+  end
   last=nil
   if isDown() then release() end
-  pending=os.clock()+s:get("clickMs")/1000
+  pending=now+s:get("clickMs")/1000
  end
  -- Local action evidence from captures 1798127645 and 1798127907.
  local function played(t)
@@ -3264,7 +3302,8 @@ function Combat.new(api,ui,ready,release,isDown,flash)
    pending=nil
   end
   if swings[key] then pending=nil end
-  if parries[key] then outcome("parry") confirm() elseif blocks[key] then outcome("block") elseif stuns[key] then outcome("stun") end
+  if signal and signal~="parry" then self:interruptCharge(signal) end
+  if parries[key] then outcome("parry") confirm("animation") elseif blocks[key] then outcome("block") elseif stuns[key] then outcome("stun") end
   if timings[key] and not t.Looped then tracks[t]=timings[key] end
   if skills[key] or timings[key] or extra[key] then observeDamage(t,key) end
  end
@@ -3331,7 +3370,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   local ch=me.Character
   local h=ch and ch:FindFirstChildOfClass("Humanoid")
   local a=h and h:FindFirstChildOfClass("Animator")
-  if not (count or s:get("recordAttacks") or s:get("autoDodge") or s:get("autoCounter") or (s:get("autoParry") and (s:get("adaptiveM1") or (s:get("parryMode")=="Новая" and s:get("chainGuard")))) or s:get("interrupt") or s:get("smartClick")) or not a or h.Health<=0 then
+  if not (count or s:get("recordAttacks") or s:get("autoDodge") or s:get("autoCounter") or (s:get("autoParry") and (s:get("adaptiveM1") or (s:get("parryMode")=="Новая" and s:get("chainGuard")))) or s:get("interrupt") or followEnabled()) or not a or h.Health<=0 then
    if char then clear() end
    return
   end
@@ -3345,23 +3384,33 @@ function Combat.new(api,ui,ready,release,isDown,flash)
    soundConn=ch.DescendantAdded:Connect(function(o)
     if ch==char and o:IsA("Sound") and o.Parent==h.RootPart and o.Name:match("^Parry[123]$") then
      if self.onDefense then self.onDefense("parry_sound",o.Name) end
-     confirm()
+     confirm("sound")
     end
    end)
    for _,t in a:GetPlayingAnimationTracks() do if timings[id(t)] or extra[id(t)] or skills[id(t)] then played(t) end end
   end
-  if not s:get("smartClick") or ((pending or last) and not safe()) then pending=nil last=nil end
+  if (pending or last) and (not followEnabled() or not safe() or (last and now-last>.65)) then disarm() end
   if pending and now>=pending then
-   if now-pending>.35 or overQuickUse() then pending=nil
+   if now-pending>.35 or overQuickUse() then
+    if s:get("parryFlash") then ring.log("skipped",nil,nil,"timeout_or_ui") end
+    disarm()
    elseif not mouseUpAt and not isDown() and not input:IsKeyDown(Enum.KeyCode.F) and not input:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
-    pending=nil
-    local pulse=type(mouse1press)=="function" and type(mouse1release)=="function"
-    local ok,res=pcall(pulse and mouse1press or mouse1click)
-    if ok and res~=false then
-     verifyUntil=now+.55
-     if pulse then mouseUpAt=now+.075 end
+    local source=opponent
+    disarm()
+    if s:get("parryFlash") then
+     if ring.start(source) then
+      verifyUntil=now+.55
+      self.clicks+=1
+     end
+    else
+     local pulse=type(mouse1press)=="function" and type(mouse1release)=="function"
+     local ok,res=pcall(pulse and mouse1press or mouse1click)
+     if ok and res~=false then
+      verifyUntil=now+.55
+      if pulse then mouseUpAt=now+.075 end
+      self.clicks+=1
+     else flash("Ошибка mouse1click") end
     end
-    if ok and res~=false then self.clicks+=1 else flash("Ошибка mouse1click") end
    end
   end
   for t in pairs(tracks) do if not t.IsPlaying then tracks[t]=nil end end
@@ -3596,7 +3645,7 @@ function Tools.report(t,base)
     return table.concat(lines,'\n')
 end
 local Combat=import('Combat')
-local binds={{'autoRun','Автоспринт W'},{'runForward','Бег вперёд'},{'autoParry','Парирование F'},{'autoDodge','Уклонение Q'},{'autoBurst','Auto Burst'},{'autoBlackFlash','Auto Black Flash'},{'autoCounter','Counter Kick'},{'autoClash','Auto clash'},{'autoVeilChant','Auto veil chant'},{'autoHeal','Автолечение'},{'lockOn','Lock-on'},{'extendedRender','Extended Render'},{'streamCam','FreeCam Streaming'},{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
+local binds={{'autoRun','Автоспринт W'},{'runForward','Бег вперёд'},{'autoParry','Парирование F'},{'autoDodge','Уклонение Q'},{'autoBurst','Auto Burst'},{'autoBlackFlash','Auto Black Flash'},{'autoCounter','Counter Kick'},{'autoClash','Auto clash'},{'autoVeilChant','Auto veil chant'},{'autoHeal','Автолечение'},{'lockOn','Lock-on'},{'extendedRender','Extended Render'},{'streamCam','FreeCam Streaming'},{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'parryFlash','Заряженный M1 после парирования'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
 Tools.binds=binds
 function Tools.new(api)
     local ctx,s,registry=api.window,api.state,api.registry
@@ -3631,32 +3680,122 @@ function Tools.new(api)
     local page=ctx:tab('Тактика')
     local defense=ctx:tab('Защита')
     local recording=ctx:tab('Запись')
+    local ring={}
     do
         local panel=ui:section(page,'AUTO BLACK FLASH')
-        ui:toggle(panel,'Автоотпускание М1','autoBlackFlash')
-        ui:slider(panel,'Поправка, мс','flashOffset',-400,1600,5)
+        ui:toggle(panel,'Автоотпускание ручного M1','autoBlackFlash')
+        ui:slider(panel,'Общая поправка, мс','flashOffset',-400,1600,5)
         local info=ui:label(panel,'',13)
-        local ok,cfg=pcall(function() return require(game.ReplicatedStorage.Titan.BlackFlashTree).K.Millionth end)
+        info.TextWrapped=true;info.AutomaticSize=Enum.AutomaticSize.Y
+        local report=ui:label(panel,'После парирования · выкл',12)
+        report.TextWrapped=true;report.AutomaticSize=Enum.AutomaticSize.Y
+        local cfg
+        local function readRing()
+            local ok,value=pcall(function() return require(game.ReplicatedStorage.Titan.BlackFlashTree).K.Millionth end)
+            cfg=ok and value or nil
+        end
+        readRing()
         local function owned()
             return (','..tostring(me:GetAttribute('TreeOwned'))..','):find(',bf_millionth,',1,true)~=nil
         end
         local function targetMs()
-            if not ok or type(cfg)~='table' or type(cfg.Ready)~='number' or type(cfg.Close)~='number' then return end
+            if type(cfg)~='table' or type(cfg.Ready)~='number' or type(cfg.Close)~='number'
+                or not (cfg.Ready>=0 and cfg.Close>0 and cfg.Ready+cfg.Close<math.huge) then return end
             local ms=math.round((cfg.Ready+cfg.Close)*1000)+s:get('flashOffset')
             if ms>=250 and ms<=2500 then return ms end
         end
+        local held,releasing,fault
         local function refresh()
             local ms=targetMs()
-            info.Text=not ms and 'Нет данных о кольце' or not owned() and 'Нужен The Millionth of a Second' or type(mouse1release)~='function' and 'Недоступно mouse1release' or ('Удерживай М1 · отпускание через '..ms..' мс')
+            info.Text=not ms and 'Проверь данные кольца и поправку' or not owned() and 'Нужен The Millionth of a Second'
+                or type(mouse1release)~='function' and 'Недоступно mouse1release'
+                or string.format('Расчёт кольца %.0f мс · с поправкой %d мс',(cfg.Ready+cfg.Close)*1000,ms)
+            report.Text=not s:get('parryFlash') and 'После парирования · выкл'
+                or fault and 'Нажми и отпусти M1 вручную'
+                or type(mouse1press)~='function' and 'Недоступно mouse1press'
+                or (ms and owned() and type(mouse1release)=='function' and 'После парирования · ожидание' or 'Заряженный M1 недоступен')
         end
-        local held
-        local function cancel() held=nil end
-        local function safe()
-            return self.alive and s:get('autoBlackFlash') and focused and not ctx.captureKey and not input:GetFocusedTextBox() and not game.GuiService.MenuIsOpen and not me:GetAttribute('InMenu') and not me:GetAttribute('InDialogue') and not s:get('freeCam')
+        ui:button(panel,'Перечитать тайминг кольца',function() readRing();refresh() end)
+        function ring.log(action,ms,elapsed,reason)
+            if self.recorder then self.recorder:charge(action,ms,elapsed,reason) end
+            if action=='skipped' and reason=='timeout_or_ui' then report.Text='M1 пропущен · занята кнопка или открыт интерфейс' end
+            if action=='skipped' and reason=='busy_or_target' then report.Text='M1 пропущен · цель недоступна или идёт защита' end
         end
         local left=Enum.UserInputType.MouseButton1
+        local function safe()
+            return self.alive and focused and not ctx.captureKey and not input:GetFocusedTextBox()
+                and not game.GuiService.MenuIsOpen and not me:GetAttribute('InMenu') and not me:GetAttribute('InDialogue') and not s:get('freeCam')
+        end
+        local function canCharge(o)
+            local ch=me.Character
+            local h=ch and ch:FindFirstChildOfClass('Humanoid')
+            return s:get('parryFlash') and safe() and not ctx.window.Visible and h and h.Health>0
+                and not ch:GetAttribute('Held') and not ch:GetAttribute('Grabbed') and not ch:GetAttribute('KnockedDown')
+                and not input:IsKeyDown(Enum.KeyCode.Q) and not input:IsKeyDown(Enum.KeyCode.F)
+                and ring.targetValid and ring.targetValid(o)
+        end
+        local function lift(reason)
+            local h=held
+            if not h or releasing then return end
+            releasing=true
+            local elapsed=(os.clock()-h.start)*1000
+            local ok,result=pcall(mouse1release)
+            releasing=false
+            if (not ok or result==false) and not h.ended then
+                h.failures=(h.failures or 0)+1
+                h.reason=reason
+                if h.auto and h.failures<3 then return end
+                held=nil
+                if h.auto then
+                    fault=true
+                    ring.log('release_failed',h.ms,elapsed,reason)
+                    flash('Ошибка M1 · отпусти кнопку вручную')
+                end
+                report.Text='Ошибка отпускания M1'
+                return
+            end
+            held=nil
+            if h.auto then
+                ring.log(reason and 'cancel' or 'release',h.ms,elapsed,reason)
+                report.Text=reason and 'Заряд прерван' or string.format('M1 отпущена через %.0f мс · отклонение %+.0f мс',elapsed,elapsed-h.ms)
+            else
+                report.Text=string.format('Ручной M1 · отпускание через %.0f мс',elapsed)
+            end
+        end
+        function ring.cancel(reason)
+            if held and held.auto then lift(reason) end
+        end
+        function ring.start(o)
+            local ms=targetMs()
+            if held or fault or not ms or not owned() or type(mouse1press)~='function' or type(mouse1release)~='function' then
+                ring.log('skipped',ms,nil,'unavailable')
+                refresh()
+                return false
+            end
+            if not canCharge(o) or input:IsMouseButtonPressed(left) then
+                ring.log('skipped',ms,nil,'busy_or_target')
+                return false
+            end
+            -- Claim M1 before sending so the manual listener cannot arm a second timer.
+            local h={start=os.clock(),ms=ms,ch=me.Character,auto=true,source=o}
+            held=h
+            local ok,result=pcall(mouse1press)
+            if held~=h then return false end
+            if not ok or result==false then
+                if input:IsMouseButtonPressed(left) then lift('press_failed') else held=nil end
+                ring.log('press_failed',ms)
+                report.Text='Ошибка нажатия M1'
+                return false
+            end
+            ring.log('press',ms)
+            report.Text='Заряд M1 · '..ms..' мс'
+            return true
+        end
+        local function reset(reason)
+            if held and held.auto then lift(reason) else held=nil end
+        end
         ctx:connect(input.InputBegan,function(i,used)
-            if used or i.UserInputType~=left or held or not safe() or not owned() or type(mouse1release)~='function' then return end
+            if used or i.UserInputType~=left or held or fault or not s:get('autoBlackFlash') or not safe() or not owned() or type(mouse1release)~='function' then return end
             local ms=targetMs()
             if ctx.window.Visible then
                 local p,a,b=i.Position,ctx.window.AbsolutePosition,ctx.window.AbsoluteSize
@@ -3664,20 +3803,43 @@ function Tools.new(api)
             end
             if ms and me.Character then held={start=os.clock(),ms=ms,ch=me.Character} end
         end)
-        ctx:connect(input.InputEnded,function(i) if i.UserInputType==left then cancel() end end)
-        ctx:connect(input.WindowFocusReleased,cancel)
-        ctx:connect(me.CharacterRemoving,cancel)
-        ctx:connect(me:GetAttributeChangedSignal('TreeOwned'),function() cancel();refresh() end)
-        s:subscribe(function(k) if k=='autoBlackFlash' or k=='flashOffset' then cancel();refresh() end end)
-        ctx:connect(run.RenderStepped,function()
-            if not held then return end
-            if not safe() or me.Character~=held.ch or not input:IsMouseButtonPressed(left) then cancel();return end
-            local elapsed=(os.clock()-held.start)*1000
-            if elapsed<held.ms then return end
-            cancel()
-            local success,result=pcall(mouse1release)
-            info.Text=success and result~=false and ('Отпускание М1 · '..math.round(elapsed)..' мс') or 'Ошибка отпускания М1'
+        ctx:connect(input.InputEnded,function(i)
+            if i.UserInputType~=left then return end
+            if releasing then
+                if held then held.ended=true end
+                return
+            end
+            if held and held.auto then
+                ring.log('input_ended',held.ms,(os.clock()-held.start)*1000)
+                report.Text='M1 отпущена до срабатывания таймера'
+            end
+            held=nil
+            if fault then fault=false;refresh() end
         end)
+        ctx:connect(input.WindowFocusReleased,function() reset('focus') end)
+        ctx:connect(me.CharacterRemoving,function() reset('character') end)
+        ctx:connect(me:GetAttributeChangedSignal('TreeOwned'),function()
+            if not owned() then reset('skill') end
+            refresh()
+        end)
+        s:subscribe(function(k)
+            if k=='parryFlash' and not s:get(k) then ring.cancel('disabled') end
+            if k=='autoBlackFlash' and held and not held.auto then held=nil end
+            if k=='flashOffset' then reset('timing') end
+            if k=='autoBlackFlash' or k=='parryFlash' or k=='flashOffset' then refresh() end
+        end)
+        local function tickRing()
+            local h=held
+            if not h then return end
+            if h.failures then lift(h.reason);return end
+            if h.ch~=me.Character or not safe() then reset('context');return end
+            if h.auto then
+                if not canCharge(h.source) then lift('context');return end
+            elseif not input:IsMouseButtonPressed(left) then held=nil;return end
+            if (os.clock()-h.start)*1000>=h.ms then lift() end
+        end
+        ctx:connect(run.RenderStepped,tickRing)
+        ctx:connect(run.Heartbeat,function() if held and held.auto then tickRing() end end)
         refresh()
     end
     local loot=ui:section(ctx:tab('Объекты'),'РАДАР ДОБЫЧИ')
@@ -3800,7 +3962,7 @@ function Tools.new(api)
     local keys=ctx:tab('Бинды')
     Combat.controls(ui,page,defense)
     local groups={
-        {'БОЙ И ЗАЩИТА',{'autoParry','autoDodge','autoCounter','autoBurst','interrupt','smartClick','attackWarn','lockOn','autoBlackFlash','autoClash','autoVeilChant','autoHeal','damageCounter'}},
+        {'БОЙ И ЗАЩИТА',{'autoParry','autoDodge','autoCounter','autoBurst','interrupt','smartClick','parryFlash','attackWarn','lockOn','autoBlackFlash','autoClash','autoVeilChant','autoHeal','damageCounter'}},
         {'ДВИЖЕНИЕ',{'autoRun','runForward'}},
         {'ОБЗОР И МИР',{'enabled','lootRadar','extendedRender','streamCam','freeCam','fullbright','fovEnabled'}},
         {'ИНСТРУМЕНТЫ',{'buildView','translate','recordAttacks','captureHits'}},
@@ -4147,8 +4309,18 @@ function Tools.new(api)
     ctx:connect(me.CharacterRemoving,function()
         resetDefense();lastDash=-math.huge;disconnect()
     end)
-    local combat=Combat.new(api,ui,ready,release,function() return down end,flash)
+    local combat=Combat.new(api,ui,ready,release,function() return down end,flash,ring)
     self.combat=combat
+    function ring.targetValid(o)
+        if dashDown or pending or down or os.clock()<burstLock then return false end
+        if not o then return true end
+        local t=target(o)
+        if not t or not o.Parent or self:inParty(t.player) or (t.humanoid and t.humanoid.Health<=0) then return false end
+        if t.category=='players' and (not s:get('fightPlayers') or not t.player or t.player.Character~=o) then return false end
+        local root=origin()
+        local enemy=o:FindFirstChild('HumanoidRootPart') or (t.humanoid and t.humanoid.RootPart) or (o:IsA('Model') and o.PrimaryPart)
+        return root and enemy and (root.Position-enemy.Position).Magnitude<=s:get('fightRange')
+    end
     combat.onDefense=function(signal,id)
         self.recorder:signal(signal,id)
         local kind
@@ -4388,7 +4560,7 @@ function Tools.new(api)
                 burstDue=-1
                 local sent,reason=api.assist:tryBurst()
                 self.recorder:burst(reason,pendingId,pendingLoss)
-                if sent then burstLock=now+.45;return end
+                if sent then combat:interruptCharge('burst');burstLock=now+.45;return end
             end
         end
         if not pressTime or not ready() or not pressTrack.IsPlaying or pressTrack.Speed<=0 then return end
@@ -4419,6 +4591,7 @@ function Tools.new(api)
             and (melee[key] or burstSkills[key] or key=='76378206596976' or Response.kukuru[key] or route=='Q')
             and canDodge(now,pressDistance,pressActor) and Response.budget(pressTime,dodgeLead,guard,now<limitedUntil.dodge) then
             if pressTime>dodgeLead then return end
+            combat:interruptCharge('dodge')
             -- InputBegan can run synchronously inside the keypress call.
             local sentAt=os.clock()
             qPulse={at=sentAt,v=pressActor,index=pressIndex}
@@ -4442,6 +4615,7 @@ function Tools.new(api)
                 local result=api.assist:tryKick(pressTime,lead)
                 if result=='wait' then return end
                 if result then
+                    combat:interruptCharge('counter')
                     watchAction('counter',pressActor,pressIndex,pressTrack,now,pressTime,pressDistance,guard)
                     return
                 end
@@ -4475,11 +4649,12 @@ function Tools.new(api)
                 self.recorder:decision(pressActor,pressIndex,'release_gap',pressTime,pressDistance)
             end
             if free and now-lastUp>=.016 and now-lastPress>.12 then
+                combat:interruptCharge('defense')
                 local ok,result=pcall(sendDown,0x46)
                 if ok and result~=false then
                     pressActor.fired[pressIndex]=true
                     if playerTargets[pressActor.o] then pv.press+=1 end
-                    combat:trackPress(key,pressRaw); combat:arm()
+                    combat:trackPress(key,pressRaw); combat:arm(pressActor.o)
                     self.metrics.presses+=1; self.metrics.lastId=key; self.metrics.lastTime=pressTime
                     self.recorder:parry('press',key,pressTime,pressActor,pressIndex)
                     down=true;heldBy=pressActor;heldIndex=pressIndex;lastPress=now
@@ -4583,6 +4758,7 @@ function Tools.new(api)
     end)
     function self:stop()
         self.alive=false;combat.stop();resetDefense()
+        for _=1,2 do ring.cancel('shutdown') end
         for _=1,2 do if dashDown then releaseQ() end end
         self.recorder:stop('script_stop');disconnect()
     end
@@ -5433,7 +5609,7 @@ function Transfer.mount(api,ui,page)
     end
     local queued=false
     local function refresh()
-        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.7.8 из GitHub.' or 'Автозапуск отключён.'
+        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.7.9 из GitHub.' or 'Автозапуск отключён.'
     end
     refresh()
     state:subscribe(function(k) if k=='autoTeleport' then refresh() end end)
@@ -5595,7 +5771,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.7.8'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.7.9'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
