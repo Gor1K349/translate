@@ -1,10 +1,11 @@
--- Calamity Obsidian 1.7.0 / standalone bundle
+-- Calamity Obsidian 1.7.1 / standalone bundle
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
 local State = {}
 State.tabs={'Защита','Тактика','Lock-on','ESP','Объекты','Мир','Инвентарь','Билд','Запись','Серверы','Перевод','Бинды','Настройки'}
-State.skins={'Obsidian','Graphite','Lagoon'}
+State.skins={'Obsidian','Graphite','Lagoon','Folio','Signal'}
+State.categories={'players','items','quest','npc','hostile','bosses','curses','zones','shrines','bossGates'}
 State.defaults = {
     enabled=true, distance=1500, style='Corners', color='#B65353', thickness=2,
     textColor='#E4E4E4', syncColor=true, font='Code', fontSize=14,
@@ -18,7 +19,10 @@ State.defaults = {
     profile='default', bindings={}, bindingCategory='items', bindingPath='', bindingName='', objectSearch='',
     targetSearch='', onlySelected=false, selectedTargets={},
     levels=true, health=false, healthBar=false, espHz=30,
-    espColor_players='',espColor_npc='',espColor_items='',espColor_quest='',espColor_bosses='',espColor_hostile='',espColor_curses='',espColor_zones='',espColor_shrines='',espColor_bossGates='',
+    paletteInitialized=true,useCategoryColors=true,
+    espColor_players='#53C8FF',espColor_items='#5AE294',espColor_quest='#FFD255',espColor_npc='#D6DEE8',
+    espColor_hostile='#FF914D',espColor_bosses='#FF4358',espColor_curses='#B280FF',
+    espColor_zones='#2BDDD2',espColor_shrines='#FF8CC6',espColor_bossGates='#9EABFF',
     lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
     attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,partyCheck=true,fightPlayers=false,fightRange=18,
     pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageRange=350,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
@@ -101,17 +105,24 @@ function State.new()
         self.storage=ok and 'disk' or 'session'; self.error=not ok and tostring(e) or nil
         return ok,ok and 'Профиль сохранён' or tostring(e)
     end
+    local function restore(data)
+        for k,v in pairs(data) do
+            -- Old profiles saved an empty string for every untouched category.
+            if not data.paletteInitialized and type(k)=='string' and k:sub(1,9)=='espColor_' and v=='' then
+                v=State.defaults[k]
+            end
+            if State.defaults[k]~=nil then pcall(function() s:set(k,v) end) end
+        end
+    end
     function s:load()
         if type(readfile)~='function' then return false end
         local ok,data=pcall(function() return http:JSONDecode(readfile(path)) end)
         if not ok or type(data)~='table' then return false end
-        for k,v in pairs(data) do
-            if State.defaults[k]~=nil then pcall(function() self:set(k,v) end) end
-        end
+        restore(data)
         self.storage='disk'; return true
     end
     if type(env.CalamityObsidianSession)=='table' then
-        for k,v in pairs(env.CalamityObsidianSession) do if State.defaults[k]~=nil then pcall(function() s:set(k,v) end) end end
+        restore(env.CalamityObsidianSession)
     end
     local savedFree,savedLock=false,false
 
@@ -128,9 +139,149 @@ end
 return State
 
 end
+modules['ColorPicker'] = function()
+local State=import('State')
+local Picker={}
+local white,black=Color3.new(1,1,1),Color3.new(0,0,0)
+local function hex(c) return '#'..c:ToHex():upper() end
+function Picker.parse(value)
+    local s=value:match('^%s*#?(%x+)%s*$')
+    if not s then return end
+    if #s==3 then s=s:gsub('.',function(d)return d..d end) end
+    if #s==6 then return '#'..s:upper() end
+end
+function Picker.open(ctx,state,caption,key)
+    ctx:closePopup()
+    local ui=ctx.ui
+    local c=ui.colors
+    local original=state:get(key)
+    local category=key:sub(1,9)=='espColor_'
+    local h,s,v=Color3.fromHex(original=='' and state:get('color') or original):ToHSV()
+    local draft=original
+    local layer=ui:make('Frame',{Name='Palette',BackgroundTransparency=1,Size=UDim2.fromScale(1,1),ZIndex=60},ctx.gui)
+    local backdrop=ui:make('TextButton',{Text='',BackgroundColor3=black,BackgroundTransparency=.62,AutoButtonColor=false,BorderSizePixel=0,Size=UDim2.fromScale(1,1),ZIndex=60},layer)
+    ctx.popup=layer
+    local function close()
+        if ctx.popup~=layer then return end
+        ctx.popup=nil;ctx.cancelPalette=nil;ctx.slider=nil
+        if ctx.previewColor then ctx.previewColor() end
+        layer:Destroy()
+    end
+    ctx.cancelPalette=close
+    backdrop.Activated:Connect(close)
+    local card=ui:make('Frame',{Name='ColorPanel',Active=true,BackgroundColor3=c.bg,BorderSizePixel=0,Size=UDim2.fromOffset(352,360),AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),ZIndex=61},layer)
+    local viewport=ctx.viewport()
+    ui:make('UIScale',{Scale=math.min(1,viewport.X/368,viewport.Y/376)},card)
+    ui:stroke(card)
+    local function item(class,name,x,y,w,height,z,bg,parent)
+        local o=ui:make(class,{Name=name,Position=UDim2.fromOffset(x,y),Size=UDim2.fromOffset(w,height),BorderSizePixel=0,ZIndex=z,BackgroundColor3=bg or c.surface},parent or card)
+        if class~='Frame' then
+            o.Text='';o.AutoLocalize=false;o.Font=Enum.Font.SourceSansBold;o.TextSize=15;o.TextColor3=c.text
+            if class=='TextButton' then o.AutoButtonColor=false end
+        end
+        return o
+    end
+    local function button(text,x,y,w,fn)
+        local b=item('TextButton',text,x,y,w,29,64)
+        b.Text=text; b.Activated:Connect(fn)
+        return b
+    end
+    local heading=item('TextLabel','Title',16,7,275,28,62,c.bg)
+    heading.Text=caption;heading.TextXAlignment=Enum.TextXAlignment.Left
+    button('×',306,6,30,close)
+    local square=item('Frame','SaturationValue',16,43,320,142,62)
+    local function fade(base,shade,rotation)
+        local f=ui:make('Frame',{BackgroundColor3=shade,BorderSizePixel=0,Size=UDim2.fromScale(1,1),ZIndex=base.ZIndex+1},base)
+        ui:make('UIGradient',{Rotation=rotation,Transparency=NumberSequence.new(0,1)},f)
+        return f
+    end
+    fade(fade(square,white,0),black,270)
+    local cursor=item('Frame','Sample',0,0,10,10,65,white,square)
+    cursor.AnchorPoint=Vector2.new(.5,.5);ui:stroke(cursor,black)
+    local hue=item('Frame','Hue',16,199,320,17,62,white)
+    local rainbow={}
+    for i=0,6 do rainbow[i+1]=ColorSequenceKeypoint.new(i/6,Color3.fromHSV(i/6,1,1)) end
+    ui:make('UIGradient',{Color=ColorSequence.new(rainbow)},hue)
+    local marker=item('Frame','HueHandle',0,0,5,23,64,white,hue)
+    marker.AnchorPoint=Vector2.new(.5,.5);ui:stroke(marker,black)
+    local field=item('TextBox','Hex',16,229,117,30,62)
+    field.Font=Enum.Font.Code;field.ClearTextOnFocus=false
+    local outline=ui:stroke(field)
+    local old=item('TextButton','Original',144,229,44,30,62,Color3.fromHSV(h,s,v))
+    local sample=item('Frame','Preview',188,229,44,30,62)
+    local rgb=item('TextLabel','RGB',234,229,102,30,62,c.bg)
+    rgb.Font=Enum.Font.Code;rgb.TextSize=13
+    local function render(inherit)
+        if ctx.popup~=layer then return end
+        local color=Color3.fromHSV(h,s,v)
+        draft=inherit and '' or hex(color)
+        square.BackgroundColor3=Color3.fromHSV(h,1,1)
+        cursor.Position=UDim2.fromScale(s,1-v); cursor.BackgroundColor3=color
+        marker.Position=UDim2.fromScale(h,.5);sample.BackgroundColor3=color
+        rgb.Text=string.format('%d %d %d',math.round(color.R*255),math.round(color.G*255),math.round(color.B*255))
+        field.Text=hex(color);outline.Color=c.border
+        if ctx.previewColor then ctx.previewColor(key,draft) end
+    end
+    local function choose(value)
+        h,s,v=Color3.fromHex(value=='' and state:get('color') or value):ToHSV()
+        render(value=='')
+    end
+    old.Activated:Connect(function() choose(original) end)
+    local function readHex()
+        local value=Picker.parse(field.Text)
+        if not value then outline.Color=Color3.fromHex('ED5656');return false end
+        if value~=hex(sample.BackgroundColor3) then choose(value) end
+        field.Text=value;outline.Color=c.border;return true
+    end
+    field.FocusLost:Connect(function() if ctx.popup==layer then readHex() end end)
+    local function surface(base,move)
+        local hit=item('TextButton','Drag',0,0,0,0,66,nil,base)
+        hit.Size=UDim2.fromScale(1,1); hit.BackgroundTransparency=1
+        hit.InputBegan:Connect(function(i)
+            if i.UserInputType~=Enum.UserInputType.MouseButton1 and i.UserInputType~=Enum.UserInputType.Touch then return end
+            local function update(event)
+                if ctx.popup~=layer then return end
+                local a,b=base.AbsolutePosition,base.AbsoluteSize
+                if b.X<=0 or b.Y<=0 then return end
+                move(math.clamp((event.Position.X-a.X)/b.X,0,1),math.clamp((event.Position.Y-a.Y)/b.Y,0,1))
+                render(false)
+            end
+            ctx.slider={input=i,move=update}
+            update(i)
+        end)
+    end
+    surface(square,function(x,y) s=x;v=1-y end)
+    surface(hue,function(x) h=x end)
+    for i,categoryName in ipairs(State.categories) do
+        local value=State.defaults['espColor_'..categoryName]
+        local chip=item('TextButton','Preset',16+(i-1)*32,271,29,24,62,Color3.fromHex(value))
+        chip.Activated:Connect(function() choose(value) end)
+    end
+    local mode=item('TextLabel','Mode',16,296,320,20,62,c.bg)
+    mode.TextColor3=c.muted;mode.TextSize=13;mode.TextXAlignment=Enum.TextXAlignment.Left
+    if category then
+        button('Общий',100,317,76,function() choose('') end)
+        mode.Text='«Общий» связывает категорию с общим цветом ESP'
+    elseif key=='textColor' then mode.Text='Применение отключит синхронизацию цвета текста'
+    else mode.Text='Для всех целей отключи «Цвета по категориям»' end
+    button('Сброс',16,317,78,function() choose(State.defaults[key]) end)
+    button('Отмена',182,317,70,close)
+    local apply=button('Принять',258,317,78,function()
+        if ctx.popup~=layer or not readHex() then return end
+        if key=='textColor' then state:set('syncColor',false) end
+        if category and draft~='' then state:set('useCategoryColors',true) end
+        state:set(key,draft);close()
+    end)
+    apply.BackgroundColor3=c.accent;apply.TextColor3=c.onAccent
+    render(original=='')
+end
+return Picker
+end
 modules['UI'] = function()
 local UI={}
 local themes={
+    Folio={'EEEAE0','FFFDF7','F1EFE8','E2E8EE','CAC6B9','202C3C','626B75','254B7C','315E92','233F65'},
+    Signal={'0D100E','161B17','202720','303B2E','394337','E8F1DC','A5B49C','BCF958','D3FF90','B5F751'},
     Obsidian={'121214','1B1B1F','242428','303036','39393E','F2F0ED','ABA9B0','9D4048','B14953','F08A8A'},
     Graphite={'11151B','181E26','202934','293746','344458','E5EFF9','97ABC1','305D96','3A6EAB','90BDFF'},
     Lagoon={'0D1618','122326','193135','244247','315155','E6F4EF','99B9B9','176658','207B6B','68E0BD'},
@@ -139,21 +290,22 @@ local roles={'bg','secondary','surface','elevated','border','text','muted','acce
 local function palette(name)
     local colors={}
     for i,key in ipairs(roles) do colors[key]=Color3.fromHex(themes[name][i]) end
+    colors.onAccent=Color3.fromHex(name=='Signal' and '132307' or 'FFFFFF')
     return colors
 end
 function UI.new(parent,state,context)
     local c=palette(state:get('skin'))
-    local self={refreshers={},controls={},byKey={},colors=c,restColors=setmetatable({},{__mode='k'})}
+    local self={skinControls={},refreshers={},controls={},byKey={},colors=c,restColors=setmetatable({},{__mode='k'})}
     function self:applyTheme(name)
         local nextColors=palette(name)
         local function map(color)
-            for key,value in pairs(c) do if value==color then return nextColors[key] end end
+            for key,value in pairs(c) do if key~='onAccent' and value==color then return nextColors[key] end end
             return color
         end
         for _,o in ipairs(parent:GetDescendants()) do
             if o:IsA('UIStroke') then o.Color=map(o.Color)
             elseif o:IsA('GuiObject') then
-                o.BackgroundColor3=map(o.BackgroundColor3)
+                if o.Name~='ColorSample' then o.BackgroundColor3=map(o.BackgroundColor3) end
                 if o:IsA('TextLabel') or o:IsA('TextBox') or o:IsA('TextButton') then o.TextColor3=map(o.TextColor3) end
                 if o.Name=='ControlRow' then o.Size=UDim2.new(1,0,0,name=='Graphite' and 30 or 36) end
             elseif o:IsA('UIListLayout') and o.Name=='ControlList' then
@@ -162,6 +314,7 @@ function UI.new(parent,state,context)
         end
         for button,color in pairs(self.restColors) do self.restColors[button]=map(color) end
         for k,v in pairs(nextColors) do c[k]=v end
+        for _,update in ipairs(self.skinControls) do update() end
     end
     function self:setButtonColor(button,color)
         self.restColors[button]=color; button.BackgroundColor3=color
@@ -169,10 +322,14 @@ function UI.new(parent,state,context)
     function self:make(class,props,p)
         local o=Instance.new(class)
         for k,v in pairs(props) do o[k]=v end
+        if p and p.Name=='SectionBody' and (class=='TextLabel' or class=='TextButton') then
+            o.TextWrapped=true
+            o.AutomaticSize=Enum.AutomaticSize.Y
+        end
         o:SetAttribute('ObsidianOwned',true)
         o.Parent=p or parent; return o
     end
-    function self:stroke(o,color) return self:make('UIStroke',{Color=color or c.border,Thickness=1},o) end
+    function self:stroke(o,color) return self:make('UIStroke',{ApplyStrokeMode=Enum.ApplyStrokeMode.Border,Color=color or c.border,Thickness=1},o) end
     function self:label(p,t,size)
         return self:make('TextLabel',{BackgroundTransparency=1,Text=t,TextColor3=c.text,TextSize=size or 13,Font=Enum.Font.SourceSans,TextXAlignment=Enum.TextXAlignment.Left,Size=UDim2.new(1,0,0,24),AutoLocalize=false},p)
     end
@@ -205,18 +362,48 @@ function UI.new(parent,state,context)
             box.Size=UDim2.new(1,0,0,0)
             header.Text=(open and '    −    ' or '    +    ')..title
             context.tooltip.Visible=false
-            if context.popup then context.popup:Destroy(); context.popup=nil end
+            context:closePopup()
         end)
         header.Text='    −    '..title
         header.Font=Enum.Font.SourceSansBold
         header.TextTruncate=Enum.TextTruncate.AtEnd
         self:setButtonColor(header,c.secondary)
-        self:make('Frame',{BackgroundColor3=c.line,BorderSizePixel=0,Size=UDim2.fromOffset(3,16),Position=UDim2.fromOffset(0,7)},header)
+        local stripe=self:make('Frame',{BackgroundColor3=c.line,BorderSizePixel=0,Size=UDim2.fromOffset(3,16),Position=UDim2.fromOffset(0,7)},header)
         header.TextXAlignment=Enum.TextXAlignment.Left
         header.LayoutOrder=0
         header.TextSize=13
-        box=self:make('Frame',{BackgroundTransparency=1,Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,LayoutOrder=1,ClipsDescendants=true},group)
+        box=self:make('Frame',{Name='SectionBody',BackgroundTransparency=1,Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,LayoutOrder=1,ClipsDescendants=true},group)
         self:make('UIListLayout',{Name='ControlList',Padding=UDim.new(0,state:get('skin')=='Graphite' and 2 or 6),SortOrder=Enum.SortOrder.LayoutOrder},box)
+        local rule=self:make('UIStroke',{Color=c.border,Thickness=1,Enabled=false},group)
+        local inset=self:make('UIPadding',{},group)
+        local function visible()
+            local expanded=open or state:get('skin')=='Signal'
+            box.Visible=expanded
+            box.AutomaticSize=expanded and Enum.AutomaticSize.Y or Enum.AutomaticSize.None
+            box.Size=UDim2.new(1,0,0,0)
+        end
+        local function format(skin,index)
+            local folio=skin=='Folio'
+            local signal=skin=='Signal'
+            local margin=UDim.new(0,folio and 10 or 0)
+            inset.PaddingLeft=margin;inset.PaddingRight=margin
+            inset.PaddingTop=margin;inset.PaddingBottom=margin
+            group.BackgroundColor3=c.secondary
+            group.BackgroundTransparency=folio and 0 or 1
+            rule.Enabled=folio;rule.Color=c.border
+            stripe.Position=folio and UDim2.new(0,0,1,-2) or UDim2.fromOffset(0,7)
+            stripe.Size=folio and UDim2.new(1,0,0,2) or UDim2.fromOffset(3,16)
+            header.Active=not signal
+            header.Font=signal and Enum.Font.Code or Enum.Font.SourceSansBold
+            header.TextSize=folio and 15 or 13
+            header.Size=UDim2.new(1,0,0,folio and 38 or 30)
+            header.TextColor3=(folio or signal) and c.line or c.text
+            header.TextWrapped=folio
+            header.TextTruncate=folio and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
+            visible()
+            header.Text=signal and string.format('    %02d / %s',index,title) or (open and '    −    ' or '    +    ')..title
+        end
+        context:registerSection(p,group,title,format)
         return box
     end
     function self:row(p,title)
@@ -232,8 +419,43 @@ function UI.new(parent,state,context)
     function self:toggle(p,title,key,checkbox)
         local r,right=self:row(p,title)
         local b=self:button(right,'',function() state:set(key,not state:get(key)) end)
-        b.Size=UDim2.fromOffset(checkbox and 28 or 80,26); b.Position=UDim2.new(1,-b.Size.X.Offset,0,4)
-        self:bind(key,function() b.Text=state:get(key) and (checkbox and '✓' or 'ВКЛ') or (checkbox and '' or 'ВЫКЛ'); self:setButtonColor(b,state:get(key) and c.accent or c.surface) end)
+        local thumb=self:make('Frame',{Name='Thumb',BorderSizePixel=0,BackgroundColor3=c.onAccent,Visible=false,Size=UDim2.fromOffset(16,16)},b)
+        local function update()
+            local on=state:get(key)
+            local skin=state:get('skin')
+            local folio=skin=='Folio'
+            local signal=skin=='Signal'
+            local width=folio and 46 or signal and 70 or checkbox and 28 or 80
+            b.Size=UDim2.fromOffset(width,folio and 22 or 26)
+            b.Position=UDim2.new(1,-width,.5,folio and -11 or -13)
+            b.Font=signal and Enum.Font.Code or Enum.Font.SourceSans
+            b.Text=folio and '' or signal and (on and '[ ON ]' or '[ -- ]') or on and (checkbox and '✓' or 'ВКЛ') or (checkbox and '' or 'ВЫКЛ')
+            thumb.Visible=folio
+            thumb.Position=UDim2.fromOffset(on and 27 or 3,3)
+            thumb.BackgroundColor3=on and c.onAccent or c.muted
+            self:setButtonColor(b,on and c.accent or c.surface)
+            b.TextColor3=on and c.onAccent or c.text
+        end
+        self:bind(key,update)
+        table.insert(self.skinControls,update)
+        return b
+    end
+    function self:colorField(p,title,key)
+        local _,right=self:row(p,title)
+        local b=self:button(right,'',function() import('ColorPicker').open(context,state,title,key) end)
+        b.Name='Choose_'..key;b.Font=Enum.Font.Code;b.TextSize=13
+        b.Size=UDim2.new(1,0,0,28);b.Position=UDim2.fromOffset(0,3)
+        local chip=self:make('Frame',{Name='ColorSample',BorderSizePixel=0,Size=UDim2.fromOffset(18,18),Position=UDim2.fromOffset(6,5)},b)
+        self:stroke(chip)
+        local function update()
+            local value=state:get(key)
+            chip.BackgroundColor3=Color3.fromHex(value=='' and state:get('color') or value)
+            b.Text=value=='' and '   Общий' or '   '..value:upper()
+        end
+        self:bind(key,update)
+        if key:sub(1,9)=='espColor_' then
+            state:subscribe(function(k) if k=='color' and state:get(key)=='' then update() end end)
+        end
         return b
     end
     function self:input(p,title,key,validator,live)
@@ -271,12 +493,12 @@ function UI.new(parent,state,context)
         local _,right=self:row(p,title)
         local b
         b=self:button(right,'',function()
-            if context.popup then context.popup:Destroy(); context.popup=nil; return end
+            if context.popup then context:closePopup(); return end
             local menu=self:make('ScrollingFrame',{BackgroundColor3=c.secondary,BorderSizePixel=0,Size=UDim2.fromOffset(210,math.min(#options*30+8,240)),CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=3,ZIndex=50},context.gui)
             menu.Position=UDim2.fromOffset(math.clamp(b.AbsolutePosition.X,0,context.viewport().X-210),math.clamp(b.AbsolutePosition.Y+28,0,context.viewport().Y-menu.Size.Y.Offset))
             self:stroke(menu); self:make('UIListLayout',{Padding=UDim.new(0,2)},menu); context.popup=menu
             for _,v in ipairs(options) do
-                local item=self:button(menu,v,function() state:set(key,v); menu:Destroy(); context.popup=nil end); item.ZIndex=51
+                local item=self:button(menu,v,function() context:closePopup();state:set(key,v) end); item.ZIndex=51
             end
         end)
         b.Size=UDim2.new(1,0,0,28); b.Position=UDim2.fromOffset(0,3)
@@ -391,6 +613,11 @@ function Window.new(state)
     local input=game:GetService('UserInputService')
     local ctx={connections={},alive=true,slider=nil,popup=nil}
     function ctx:connect(signal,fn) local c=signal:Connect(fn); table.insert(self.connections,c); return c end
+    function ctx:closePopup()
+        if self.cancelPalette then self.cancelPalette()
+        elseif self.popup then self.popup:Destroy();self.popup=nil end
+        self.tooltip.Visible=false
+    end
     function ctx:pruneConnections()
         local count=#self.connections; local live=0
         for i=1,count do local c=self.connections[i]; if c.Connected then live+=1; self.connections[live]=c end end
@@ -402,46 +629,140 @@ function Window.new(state)
     local c=ui.colors
     local win=ui:make('Frame',{BackgroundColor3=c.bg,BorderSizePixel=0,ClipsDescendants=true},gui); ui:stroke(win)
     ctx.window=win
+    ctx:connect(win:GetPropertyChangedSignal('Visible'),function()
+        if not win.Visible and ctx.popup then ctx:closePopup() end
+    end)
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.7.0',15)
+    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.7.1',15)
     title.Font=Enum.Font.SourceSansBold; title.TextColor3=c.line; title.Size=UDim2.fromOffset(268,38)
     local current=ui:label(bar,'',14)
     current.Position=UDim2.fromOffset(268,0); current.Size=UDim2.new(1,-368,1,0)
     current.TextXAlignment=Enum.TextXAlignment.Right; current.TextColor3=c.muted
     local drag=ui:make('TextButton',{Text='',BackgroundTransparency=1,Size=UDim2.new(1,-90,1,0)},bar)
-    local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
+    local hide=ui:button(bar,'—',function() win.Visible=false; if ctx.tooltip then ctx.tooltip.Visible=false end; ctx:closePopup() end); hide.Position=UDim2.new(1,-78,0,5); hide.Size=UDim2.fromOffset(32,28)
     local close=ui:button(bar,'×',function() if ctx.onClose then ctx.onClose() end end); close.Position=UDim2.new(1,-40,0,5); close.Size=UDim2.fromOffset(32,28)
     local order=import('State').tabs
     local sidebar=ui:make('ScrollingFrame',{BackgroundColor3=c.secondary,BorderSizePixel=0,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=3},win)
     local grid=ui:make('UIGridLayout',{SortOrder=Enum.SortOrder.LayoutOrder,CellPadding=UDim2.fromOffset(4,4)},sidebar)
     ui:make('UIPadding',{PaddingTop=UDim.new(0,8),PaddingBottom=UDim.new(0,8),PaddingLeft=UDim.new(0,8),PaddingRight=UDim.new(0,8)},sidebar)
     local content=ui:make('Frame',{BackgroundTransparency=1},win)
+    local pages,nav,layouts={},{},{}
+    local indexOpen=false
+    local function index(show)
+        indexOpen=show and state:get('skin')=='Folio'
+        sidebar.Visible=state:get('skin')~='Folio' or indexOpen
+        content.Visible=not indexOpen
+    end
+    local browse=ui:button(bar,'Все разделы',function()
+        ctx:closePopup()
+        index(not indexOpen)
+    end)
+    browse.Position=UDim2.new(1,-225,0,5);browse.Size=UDim2.fromOffset(134,28);browse.ZIndex=4
+    local function showSection(model)
+        local signal=state:get('skin')=='Signal'
+        for i,section in ipairs(model.sections) do
+            local active=i==model.selected
+            section.group.Visible=not signal or active
+            ui:setButtonColor(section.jump,active and c.accent or c.bg)
+            section.jump.TextColor3=active and c.onAccent or c.muted
+        end
+    end
+    local function flow(model,skin,wide)
+        local signal=skin=='Signal'
+        local folio=skin=='Folio'
+        local split=folio and wide and #model.sections>1
+        if model.skin==skin and model.split==split and model.count==#model.sections then return end
+        model.skin,model.split,model.count=skin,split,#model.sections
+        model.page.CanvasPosition=Vector2.zero
+        model.rail.Visible=signal and model.page.Visible
+        local offset=signal and 202 or 0
+        model.page.Position=UDim2.fromOffset(offset,0)
+        model.page.Size=UDim2.new(1,-offset,1,0)
+        model.left.Size=UDim2.new(split and .5 or 1,split and -10 or -4,0,0)
+        model.right.Visible=split
+        for i,section in ipairs(model.sections) do
+            section.group.Parent=split and i%2==0 and model.right or model.left
+            section.group.LayoutOrder=i
+            section.format(skin,i)
+        end
+        showSection(model)
+    end
+    local wide=false
+    function ctx:registerSection(page,group,caption,format)
+        local model=layouts[page]
+        if not model then return end
+        local i=#model.sections+1
+        local short=caption:match('^(.-)%s+/') or caption:match('^(.-) · ') or caption
+        local jump=ui:button(model.rail,string.format('  %02d   %s',i,short),function()
+            ctx:closePopup()
+            model.selected=i
+            page.CanvasPosition=Vector2.zero
+            showSection(model)
+        end)
+        jump.Name='SectionLink';jump.LayoutOrder=i;jump.TextSize=13
+        jump.Font=Enum.Font.SourceSansBold;jump.TextWrapped=true
+        jump.TextXAlignment=Enum.TextXAlignment.Left;jump.Size=UDim2.new(1,-6,0,46)
+        model.sections[i]={group=group,format=format,jump=jump}
+        flow(model,state:get('skin'),wide)
+    end
     local function arrange(w)
         local skin=state:get('skin')
         local top=skin=='Lagoon'
         local compact=skin=='Graphite'
+        local folio=skin=='Folio'
+        local signal=skin=='Signal'
+        wide=w>=780
+        local strip=top or signal
         local width=compact and 134 or 174
-        local cols=top and math.min(#order,math.max(1,math.floor((w-16)/90))) or 1
-        local height=top and (12+math.ceil(#order/cols)*32) or 0
-        sidebar.Position=UDim2.fromOffset(0,38)
-        sidebar.Size=top and UDim2.new(1,0,0,height) or UDim2.new(0,width,1,-66)
+        local cols=folio and 3 or strip and math.min(#order,math.max(1,math.floor((w-16)/90))) or 1
+        local height=strip and (12+math.ceil(#order/cols)*32) or 0
+        local full=strip or folio
+        sidebar.Position=signal and UDim2.new(0,0,1,-28-height) or UDim2.fromOffset(0,folio and 52 or 38)
+        sidebar.Size=strip and UDim2.new(1,0,0,height) or folio and UDim2.new(1,0,1,-80) or UDim2.new(0,width,1,-66)
         grid.FillDirectionMaxCells=cols
-        grid.CellSize=UDim2.fromOffset(math.floor(((top and w or width)-20-(cols-1)*4)/cols),top and 28 or (compact and 26 or 32))
-        local inset=top and 14 or width+14
-        content.Position=UDim2.fromOffset(inset,48+height)
-        content.Size=UDim2.new(1,-inset-10,1,-86-height)
+        grid.CellSize=UDim2.fromOffset(math.floor(((full and w or width)-20-(cols-1)*4)/cols),folio and 55 or strip and 28 or compact and 26 or 32)
+        local inset=full and 14 or width+14
+        local y=folio and 62 or top and 48+height or 48
+        content.Position=UDim2.fromOffset(inset,y)
+        content.Size=UDim2.new(1,-inset-10,1,-y-38-(signal and height or 0))
+        bar.Size=UDim2.new(1,0,0,folio and 52 or 38)
+        title.Size=UDim2.fromOffset(268,folio and 52 or 38)
+        title.Font=folio and Enum.Font.Antique or signal and Enum.Font.Code or Enum.Font.SourceSansBold
+        title.TextSize=folio and 25 or signal and 16 or 15
+        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.7.1'
+        title.TextColor3=c.line
+        current.Size=UDim2.new(1,folio and -510 or -368,1,0)
+        current.TextTruncate=Enum.TextTruncate.AtEnd
+        browse.Visible=folio
+        browse.Position=UDim2.new(1,-225,0,12)
+        ui:setButtonColor(browse,c.accent);browse.TextColor3=c.onAccent
+        for _,button in ipairs({hide,close}) do button.Position=UDim2.new(1,button.Position.X.Offset,0,folio and 12 or 5) end
+        index(false)
+        for _,model in pairs(layouts) do flow(model,skin,wide) end
+        for name,b in pairs(nav) do
+            b.Text=folio and string.format('   %02d     %s',b.LayoutOrder,name) or name
+            b.TextSize=folio and 18 or signal and 13 or 14
+            b.Font=signal and Enum.Font.Code or Enum.Font.SourceSansBold
+            b.TextXAlignment=folio and Enum.TextXAlignment.Left or Enum.TextXAlignment.Center
+        end
     end
     local foot=ui:make('Frame',{Position=UDim2.new(0,0,1,-28),Size=UDim2.new(1,0,0,28),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
     ctx.status=ui:label(foot,'   Загрузка…',12); ctx.status.Size=UDim2.new(1,-32,1,0)
     ctx.indicator=ui:make('Frame',{Size=UDim2.fromOffset(7,7),Position=UDim2.new(1,-38,0,10),BackgroundColor3=Color3.fromHex('C49A58'),BorderSizePixel=0},foot)
     ctx.tooltip=ui:make('TextLabel',{BackgroundColor3=c.elevated,TextColor3=c.text,TextSize=12,Font=Enum.Font.SourceSans,TextWrapped=true,Size=UDim2.fromOffset(300,44),Visible=false,ZIndex=100},gui); ui:stroke(ctx.tooltip)
-    local pages,nav={},{}
     function ctx:tab(name)
         if pages[name] then return pages[name] end
         local page=ui:make('ScrollingFrame',{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,Visible=false,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=3},content)
-        ui:make('UIListLayout',{Padding=UDim.new(0,14),SortOrder=Enum.SortOrder.LayoutOrder},page)
-        ui:make('UIPadding',{PaddingBottom=UDim.new(0,16),PaddingRight=UDim.new(0,8)},page)
+        local function column(x,offset)
+            local frame=ui:make('Frame',{Name='SectionColumn',BackgroundTransparency=1,AutomaticSize=Enum.AutomaticSize.Y,Position=UDim2.new(x,offset,0,1),Size=UDim2.new(.5,-10,0,0)},page)
+            ui:make('UIListLayout',{Padding=UDim.new(0,14),SortOrder=Enum.SortOrder.LayoutOrder},frame)
+            ui:make('UIPadding',{PaddingBottom=UDim.new(0,16)},frame)
+            return frame
+        end
+        local rail=ui:make('ScrollingFrame',{Name='SectionRail',BackgroundColor3=c.bg,BorderSizePixel=0,Visible=false,Size=UDim2.new(0,190,1,0),CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y,ScrollBarThickness=2},content)
+        ui:make('UIListLayout',{Padding=UDim.new(0,4),SortOrder=Enum.SortOrder.LayoutOrder},rail)
+        layouts[page]={page=page,left=column(0,2),right=column(.5,6),rail=rail,sections={},selected=1}
         pages[name]=page
         local b=ui:button(sidebar,name,function() state:set('tab',name) end)
         nav[name]=b
@@ -452,7 +773,15 @@ function Window.new(state)
     end
     function ctx:select()
         current.Text=state:get('tab')..'     /     '..state:get('hotkey')
-        ctx.tooltip.Visible=false; if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end; for name,page in pairs(pages) do page.Visible=name==state:get('tab'); ui:setButtonColor(nav[name],page.Visible and c.accent or c.surface) end
+        ctx:closePopup()
+        index(false)
+        for name,page in pairs(pages) do
+            page.Visible=name==state:get('tab')
+            local model=layouts[page]
+            model.rail.Visible=page.Visible and state:get('skin')=='Signal'
+            ui:setButtonColor(nav[name],page.Visible and c.accent or c.surface)
+            nav[name].TextColor3=page.Visible and c.onAccent or c.text
+        end
     end
     function ctx:layout()
         local view=ctx.viewport(); local factor=math.min(1,view.X/660,view.Y/440)
@@ -464,7 +793,7 @@ function Window.new(state)
         local y=math.clamp(state:get('y'),0,math.max(0,view.Y-h*factor))
         arrange(w)
         win.Size=UDim2.fromOffset(w,h); win.Position=UDim2.fromOffset(x,y)
-        if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end
+        ctx:closePopup()
     end
     local gesture=nil
     local function begin(mode,i)
@@ -503,6 +832,10 @@ function Window.new(state)
     ctx.onKeyBegan=function(i,processed)
         if i.UserInputType~=Enum.UserInputType.Keyboard then return end
         if held[i.KeyCode] then return end; held[i.KeyCode]=true
+        if ctx.cancelPalette then
+            if i.KeyCode==Enum.KeyCode.Escape then ctx:closePopup();return end
+            if i.KeyCode.Name~=state:get('hotkey') then return end
+        end
         if ctx.captureKey then
             if i.KeyCode~=Enum.KeyCode.Escape and i.KeyCode~=Enum.KeyCode.Unknown then
                 local name=i.KeyCode.Name
@@ -516,7 +849,7 @@ function Window.new(state)
         if not processed and ctx.onFeature and not input:GetFocusedTextBox() then ctx.onFeature(i.KeyCode.Name) end
         if not input:GetFocusedTextBox() and i.KeyCode.Name==state:get('hotkey') and (not processed or i.KeyCode==Enum.KeyCode.RightShift) then
             win.Visible=not win.Visible; ctx.tooltip.Visible=false
-            if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end
+            ctx:closePopup()
         end
     end
     ctx.onKeyEnded=function(i) held[i.KeyCode]=nil end
@@ -531,6 +864,7 @@ function Window.new(state)
     end)
     state:subscribe(function(k)
         if k=='skin' then
+            ctx:closePopup()
             ui:applyTheme(state:get(k))
             sidebar.CanvasPosition=Vector2.zero
             ctx:layout()
@@ -538,6 +872,7 @@ function Window.new(state)
         if k=='tab' or k=='skin' or k=='hotkey' then ctx:select() end
     end)
     function ctx:destroy()
+        ctx:closePopup()
         if self.cursor then self.cursor:stop() end
         self.alive=false; for _,con in ipairs(self.connections) do con:Disconnect() end
         gui:Destroy()
@@ -797,7 +1132,7 @@ function TargetPicker.new(parent,state,ctx,registry,selection)
     end
     function picker.open()
         if picker.menu then populate(); return end
-        if ctx.popup then ctx.popup:Destroy(); ctx.popup=nil end
+        ctx:closePopup()
         local view=ctx.viewport()
         local width=math.max(1,math.min(460,view.X-16)); local height=math.max(1,math.min(340,view.Y-16))
         local pos=trigger.AbsolutePosition
@@ -998,7 +1333,7 @@ function ESP.new(state,ctx,registry,selection)
     local root=Instance.new('ScreenGui'); root.Name='ObsidianESP'; root.IgnoreGuiInset=true; root.ResetOnSpawn=false; root.DisplayOrder=2900; root.Parent=ctx.gui.Parent
     local highlights=Instance.new('Folder'); highlights.Name='ObsidianLocalHighlights'; highlights.Parent=workspace
     local style,revision={},0
-    local styleKeys={color=true,textColor=true,syncColor=true,thickness=true,style=true,fill=true,font=true,fontSize=true,names=true,distances=true,levels=true,health=true,healthBar=true}
+    local styleKeys={useCategoryColors=true,color=true,textColor=true,syncColor=true,thickness=true,style=true,fill=true,font=true,fontSize=true,names=true,distances=true,levels=true,health=true,healthBar=true}
     local function refreshStyle()
         local v=state.values
         local ok,tint=pcall(Color3.fromHex,v.color); style.color=ok and tint or Color3.fromHex('B65353')
@@ -1007,7 +1342,15 @@ function ESP.new(state,ctx,registry,selection)
         style.fill=math.clamp(v.fill,0,1); style.font=Enum.Font[v.font] or Enum.Font.Code; style.fontSize=math.clamp(v.fontSize,10,30)
         style.names=v.names; style.distances=v.distances; style.health=v.health; style.levels=v.levels
         style.healthBar=v.healthBar; style.categoryColors={}; style.syncColor=v.syncColor
-        for key,value in pairs(v) do if key:sub(1,9)=='espColor_' and value~='' then local valid,c=pcall(Color3.fromHex,value); if valid then style.categoryColors[key:sub(10)]=c end end end
+        for key,value in pairs(v) do if v.useCategoryColors and key:sub(1,9)=='espColor_' and value~='' then local valid,c=pcall(Color3.fromHex,value); if valid then style.categoryColors[key:sub(10)]=c end end end
+        revision+=1
+    end
+    -- Preview never enters the profile or schedules an autosave.
+    function ctx.previewColor(key,value)
+        if not key then refreshStyle();return end
+        if key=='color' then style.color=Color3.fromHex(value)
+        elseif key=='textColor' then style.syncColor=false;style.textColor=Color3.fromHex(value)
+        else style.categoryColors[key:sub(10)]=value~='' and Color3.fromHex(value) or nil end
         revision+=1
     end
     refreshStyle()
@@ -3506,7 +3849,7 @@ function Tools.new(api)
                 if b[1]=='buildView' then
                     if ctx.window.Visible and s:get('tab')=='Билд' then ctx.window.Visible=false
                     else s:set('tab','Билд');ctx.window.Visible=true end
-                    if ctx.popup then ctx.popup:Destroy();ctx.popup=nil end
+                    ctx:closePopup()
                 else
                     s:set(b[1],not s:get(b[1]))
                     flash(b[2]..(s:get(b[1]) and ' · ВКЛ' or ' · ВЫКЛ'))
@@ -4388,7 +4731,7 @@ function Transfer.mount(api,ui,page)
     end
     local queued=false
     local function refresh()
-        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.7.0 из GitHub.' or 'Автозапуск отключён.'
+        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.7.1 из GitHub.' or 'Автозапуск отключён.'
     end
     refresh()
     state:subscribe(function(k) if k=='autoTeleport' then refresh() end end)
@@ -4437,7 +4780,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.7.0'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.7.1'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
@@ -4456,13 +4799,13 @@ state:subscribe(function()
 end)
 local ui=ctx.ui
 local function message(t) ctx.notice=tostring(t); ctx.noticeUntil=os.clock()+7; ctx.status.Text='   '..tostring(t) end
-local function color(s) return s:match('^#%x%x%x%x%x%x$') and s or nil end
 local p=ctx:tab('ESP')
 local main=ui:section(p,'ESP / ОТОБРАЖЕНИЕ')
 ui:toggle(main,'Включить ESP','enabled')
 ui:slider(main,'Дальность, studs','distance',0,20000,10)
 ui:dropdown(main,'Режим','style',{'Box','Corners','Highlight'})
-ui:input(main,'Цвет #RRGGBB','color',color)
+ui:colorField(main,'Общий цвет','color')
+ui:toggle(main,'Цвета по категориям','useCategoryColors')
 ui:slider(main,'Толщина 2D-линий','thickness',1,6,1)
 ui:slider(main,'Прозрачность заливки','fill',0,1,0.05)
 local note=ui:label(main,'Highlight: толщина контура задаётся движком.',12); note.TextColor3=ui.colors.muted
@@ -4477,17 +4820,20 @@ ui:toggle(typography,'Уровень игрока','levels',true)
 ui:toggle(typography,'HP: текущее / максимум','health',true)
 ui:toggle(typography,'Полоса здоровья','healthBar',true)
 ui:slider(main,'Частота обновления ESP, Гц','espHz',10,60,5)
-local categoryColors=ui:section(p,'ЦВЕТА КАТЕГОРИЙ · ПУСТО = ОБЩИЙ ЦВЕТ')
+local categoryColors=ui:section(p,'ЦВЕТА КАТЕГОРИЙ')
 for _,spec in ipairs({{'Игроки','players'},{'Предметы','items'},{'Квестовые NPC','quest'},{'Нейтральные NPC','npc'},{'Агро NPC','hostile'},{'Боссы','bosses'},{'Проклятия','curses'},{'Зоны','zones'},{'Святилища','shrines'},{'Входы к боссам','bossGates'}}) do
-    ui:input(categoryColors,spec[1],'espColor_'..spec[2],function(v) if v=='' then return '' end return color(v) end)
+    ui:colorField(categoryColors,spec[1],'espColor_'..spec[2])
 end
+ui:button(categoryColors,'Восстановить цвета всех категорий',function()
+    for _,name in ipairs(State.categories) do
+        local key='espColor_'..name;state:set(key,State.defaults[key])
+    end
+    state:set('useCategoryColors',true)
+end)
 ui:dropdown(typography,'Шрифт','font',{'Code','Gotham','Arial','SourceSansBold'})
 ui:slider(typography,'Размер шрифта','fontSize',10,30,1)
 ui:toggle(typography,'Цвет текста = ESP','syncColor',true)
-local customTextColor=ui:input(typography,'Отдельный цвет текста','textColor',color)
-ui:tip(customTextColor,'Применяется, когда синхронизация цвета выключена.')
-local function updateTextControl() customTextColor.TextEditable=not state:get('syncColor'); customTextColor.TextColor3=state:get('syncColor') and ui.colors.muted or ui.colors.text end
-state:subscribe(function(k) if k=='syncColor' then updateTextControl() end end); updateTextControl()
+ui:colorField(typography,'Отдельный цвет текста','textColor')
 p=ctx:tab('Мир')
 local servers=ctx:tab('Серверы')
 import('Servers').mount(api,ui,servers)
@@ -4579,8 +4925,16 @@ api.tools=import('Tools').new(api)
 p=ctx:tab('Настройки')
 local guiSettings=ui:section(p,'ОКНО И ПРОФИЛЬ')
 ui:dropdown(guiSettings,'Вид меню','skin',State.skins)
-local skinHint=ui:label(guiSettings,'Obsidian · боковое меню     Graphite · компактное     Lagoon · сверху',13)
-skinHint.TextWrapped=true; skinHint.Size=UDim2.new(1,0,0,36)
+local skinHint=ui:label(guiSettings,'',13)
+local descriptions={
+    Obsidian='Боковое меню и тёмная палитра с бордовым акцентом.',
+    Graphite='Компактная панель, узкая навигация и плотные строки.',
+    Lagoon='Бирюзовая палитра и вкладки сверху.',
+    Folio='Светлые панели. Открой «Все разделы» сверху. Две колонки при ширине от 780.',
+    Signal='Вкладки внизу. Выбери секцию слева для работы с одной группой настроек.',
+}
+ui:bind('skin',function() skinHint.Text=descriptions[state:get('skin')] end)
+skinHint.TextWrapped=true; skinHint.Size=UDim2.new(1,0,0,48)
 ui:hotkey(guiSettings,'Скрыть / показать','hotkey')
 ui:input(guiSettings,'Название профиля','profile')
 ui:button(guiSettings,'Сохранить настройки',function() local _,m=state:save(); message(m) end)
@@ -4593,6 +4947,7 @@ local info=ui:label(diagnostics,'',12); info.Size=UDim2.new(1,0,0,110); info.Tex
 local streamingInfo=ui:label(diagnostics,'',12); streamingInfo.Size=UDim2.new(1,0,0,50); streamingInfo.TextWrapped=true
 ui:button(diagnostics,'Отключить скрипт и восстановить изменения',function() api.stop() end)
 ctx.onClose=api.stop
+ctx:layout()
 ctx:select()
 local elapsed=0
 ctx:connect(game:GetService('RunService').Heartbeat,function(dt)
