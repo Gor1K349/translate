@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.7.5 / standalone bundle
+-- Calamity Obsidian 1.7.6 / standalone bundle
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -14,6 +14,7 @@ State.defaults = {
     extendedRender=false,streamCam=false,streamRange=800,streamDirs=4,streamAhead=400,streamMs=1500,streamTimeout=2,bind_extendedRender='-',bind_streamCam='-',
     lockOn=false,lockPlayers=true,lockMobs=true,lockRange=120,lockSmooth=14,lockHeight=3,bind_lockOn='-',
     lockSwitch=true,lockSwitchPixels=70,lockSwitchMs=450,
+    autoRun=false,bind_autoRun='—',runForward=false,bind_runForward='—',
     freeCam=false,bind_freeCam='-',flySpeed=50,fullbright=false,lightLevel=215, serverRegion='Все', fog='Game', fogStart=0, fogEnd=1000, translate=false, online=false,
     skin='Obsidian',autoTeleport=true,hotkey='RightShift', tab='Защита', width=800, height=560, x=100, y=80,
     profile='default', bindings={}, bindingCategory='items', bindingPath='', bindingName='', objectSearch='',
@@ -103,17 +104,21 @@ function State.new()
     local http=game:GetService('HttpService')
     local path='CalamityObsidian/settings.json'
     function s:save()
-        env.CalamityObsidianSession=table.clone(self.values)
+        local profile=table.clone(self.values)
+        profile.runForward=false
+        env.CalamityObsidianSession=profile
         if type(writefile)~='function' or type(makefolder)~='function' then self.storage='session'; return false,'Только текущая сессия: файловый API недоступен' end
         local ok,e=pcall(function()
             if not (type(isfolder)=='function' and isfolder('CalamityObsidian')) then makefolder('CalamityObsidian') end
-            writefile(path,http:JSONEncode(self.values))
+            writefile(path,http:JSONEncode(profile))
         end)
         self.storage=ok and 'disk' or 'session'; self.error=not ok and tostring(e) or nil
         return ok,ok and 'Профиль сохранён' or tostring(e)
     end
     local function restore(data)
         for k,v in pairs(data) do
+            -- Forward movement is a live command, never a saved preference.
+            if k=='runForward' then continue end
             -- Old profiles saved an empty string for every untouched category.
             if not data.paletteInitialized and type(k)=='string' and k:sub(1,9)=='espColor_' and v=='' then
                 v=State.defaults[k]
@@ -131,15 +136,18 @@ function State.new()
     if type(env.CalamityObsidianSession)=='table' then
         restore(env.CalamityObsidianSession)
     end
-    local savedFree,savedLock=false,false
+    local savedFree,savedLock,savedForward=false,false,false
 
-    s:subscribe(function(k) if k=='bind_freeCam' then savedFree=true elseif k=='bind_lockOn' then savedLock=true end end)
+    s:subscribe(function(k) if k=='bind_freeCam' then savedFree=true elseif k=='bind_lockOn' then savedLock=true elseif k=='bind_runForward' then savedForward=true end end)
     s:load()
     if not savedFree and not (env.CalamityObsidianSession and env.CalamityObsidianSession.bind_freeCam) then
         for _,key in ipairs({'F6','F7','F8'}) do if pcall(function() s:set('bind_freeCam',key) end) then break end end
     end
     if not savedLock and not (env.CalamityObsidianSession and env.CalamityObsidianSession.bind_lockOn) then
         for _,key in ipairs({'F7','F8','F9','F10'}) do if pcall(function() s:set('bind_lockOn',key) end) then break end end
+    end
+    if not savedForward and not (env.CalamityObsidianSession and env.CalamityObsidianSession.bind_runForward) then
+        pcall(function() s:set('bind_runForward','F8') end)
     end
     return s
 end
@@ -641,7 +649,7 @@ function Window.new(state)
     end)
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.7.5',15)
+    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.7.6',15)
     title.Font=Enum.Font.SourceSansBold; title.TextColor3=c.line; title.Size=UDim2.fromOffset(268,38)
     local current=ui:label(bar,'',14)
     current.Position=UDim2.fromOffset(268,0); current.Size=UDim2.new(1,-368,1,0)
@@ -737,7 +745,7 @@ function Window.new(state)
         title.Size=UDim2.fromOffset(268,folio and 52 or 38)
         title.Font=folio and Enum.Font.Antique or signal and Enum.Font.Code or Enum.Font.SourceSansBold
         title.TextSize=folio and 25 or signal and 16 or 15
-        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.7.5'
+        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.7.6'
         title.TextColor3=c.line
         current.Size=UDim2.new(1,folio and -510 or -368,1,0)
         current.TextTruncate=Enum.TextTruncate.AtEnd
@@ -3540,7 +3548,7 @@ function Tools.report(t,base)
     return table.concat(lines,'\n')
 end
 local Combat=import('Combat')
-local binds={{'autoParry','Парирование F'},{'autoDodge','Уклонение Q'},{'autoBurst','Auto Burst'},{'autoBlackFlash','Auto Black Flash'},{'autoCounter','Counter Kick'},{'autoClash','Auto clash'},{'autoVeilChant','Auto veil chant'},{'autoHeal','Автолечение'},{'lockOn','Lock-on'},{'extendedRender','Extended Render'},{'streamCam','FreeCam Streaming'},{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
+local binds={{'autoRun','Автоспринт W'},{'runForward','Бег вперёд'},{'autoParry','Парирование F'},{'autoDodge','Уклонение Q'},{'autoBurst','Auto Burst'},{'autoBlackFlash','Auto Black Flash'},{'autoCounter','Counter Kick'},{'autoClash','Auto clash'},{'autoVeilChant','Auto veil chant'},{'autoHeal','Автолечение'},{'lockOn','Lock-on'},{'extendedRender','Extended Render'},{'streamCam','FreeCam Streaming'},{'freeCam','FreeCam'},{'interrupt','Ранний F'},{'smartClick','Контратака'},{'damageCounter','Урон'},{'lootRadar','Радар добычи'},{'attackWarn','Индикатор атак'},{'buildView','Анализ билда'},{'enabled','ESP'},{'fullbright','Fullbright'},{'translate','Перевод'},{'fovEnabled','FOV'},{'captureHits','Запись одного удара'},{'recordAttacks','Непрерывная запись'}}
 Tools.binds=binds
 function Tools.new(api)
     local ctx,s,registry=api.window,api.state,api.registry
@@ -3730,6 +3738,7 @@ function Tools.new(api)
     Combat.controls(ui,page,defense)
     local groups={
         {'БОЙ И ЗАЩИТА',{'autoParry','autoDodge','autoCounter','autoBurst','interrupt','smartClick','attackWarn','lockOn','autoBlackFlash','autoClash','autoVeilChant','autoHeal','damageCounter'}},
+        {'ДВИЖЕНИЕ',{'autoRun','runForward'}},
         {'ОБЗОР И МИР',{'enabled','lootRadar','extendedRender','streamCam','freeCam','fullbright','fovEnabled'}},
         {'ИНСТРУМЕНТЫ',{'buildView','translate','recordAttacks','captureHits'}},
     }
@@ -5219,7 +5228,7 @@ function Transfer.mount(api,ui,page)
     end
     local queued=false
     local function refresh()
-        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.7.5 из GitHub.' or 'Автозапуск отключён.'
+        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.7.6 из GitHub.' or 'Автозапуск отключён.'
     end
     refresh()
     state:subscribe(function(k) if k=='autoTeleport' then refresh() end end)
@@ -5238,6 +5247,119 @@ function Transfer.mount(api,ui,page)
     end)
 end
 return Transfer
+end
+modules['AutoRun'] = function()
+local AutoRun={}
+local shift=0xA0 -- VK_LSHIFT
+local forward=Vector3.new(0,0,-1)
+local keys=Enum.KeyCode
+function AutoRun.new(api)
+    local ctx,s=api.window,api.state
+    local ui=ctx.ui
+    local input=game:GetService('UserInputService')
+    local gui=game:GetService('GuiService')
+    local run=game:GetService('RunService')
+    local me=game:GetService('Players').LocalPlayer
+    local section=ui:section(ctx:tab('Тактика'),'ДВИЖЕНИЕ  /  АВТОРАН')
+    local sprint=ui:toggle(section,'Автоспринт при удержании W','autoRun')
+    ui:toggle(section,'Бежать вперёд без W','runForward')
+    ui:hotkey(section,'Включить или остановить бег','bind_runForward')
+    local hint=ui:label(section,'',12)
+    hint.TextWrapped=true;hint.Size=UDim2.new(1,0,0,50)
+    local name='CalamityObsidianAutoRun'
+    local press,lift=keypress,keyrelease
+    local available=type(press)=='function' and type(lift)=='function'
+    local focused,held,blocked,alive=true,false,false,true
+    local transferring=false
+    local moving
+    local function refresh()
+        blocked=false
+        for key,value in pairs(s.values) do
+            if value=='LeftShift' and (key=='hotkey' or key:sub(1,5)=='bind_') then blocked=true;break end
+        end
+        if not available then hint.Text='Спринт недоступен без keypress и keyrelease. Доступна ходьба вперёд.'
+        elseif blocked then hint.Text='LeftShift занят биндом. Освободи его для спринта. Бег вперёд работает шагом.'
+        else hint.Text='Спринт удерживает LeftShift. В режиме без W направляй камеру мышью. Для остановки нажми WASD или повтори бинд.' end
+    end
+    refresh()
+    if not available then ui:disabled(sprint,hint.Text) end
+    local function release()
+        if not held then return end
+        local ok,result=pcall(lift,shift)
+        held=not ok or result==false
+        if held then
+            available=false
+            hint.Text='Не удалось отпустить LeftShift. Нажми и отпусти его вручную.'
+        end
+    end
+    local function stopMotion(manual)
+        if moving then
+            if not manual and moving.Parent then pcall(moving.Move,moving,Vector3.zero,false) end
+            moving=nil
+        end
+        release()
+    end
+    local function cancel(manual)
+        stopMotion(manual)
+        if s:get('runForward') then s:set('runForward',false) end
+    end
+    local function step()
+        if not alive or not api.alive then return end
+        local auto=s:get('autoRun')
+        local continuous=s:get('runForward')
+        if not auto and not continuous then
+            if held or moving then stopMotion() end
+            return
+        end
+        if not focused or transferring or gui.MenuIsOpen or input:GetFocusedTextBox() or ctx.captureKey or s:get('freeCam')
+            or me:GetAttribute('InMenu') or me:GetAttribute('InDialogue') then cancel();return end
+        if ctx.window.Visible then
+            if moving then cancel() else release() end
+            return
+        end
+        local w=input:IsKeyDown(keys.W)
+        local back=input:IsKeyDown(keys.S)
+        if continuous and (w or back or input:IsKeyDown(keys.A) or input:IsKeyDown(keys.D)) then
+            cancel(true);continuous=false
+        end
+        if not continuous and (not auto or not w or back) then stopMotion(true);return end
+        local ch=me.Character
+        local h=ch and ch:FindFirstChildOfClass('Humanoid')
+        if not h or h.Health<=0 or h.Sit or h.PlatformStand or ch:GetAttribute('KnockedDown')
+            or ch:GetAttribute('Held') or ch:GetAttribute('Grabbed') then cancel();return end
+        if input:IsKeyDown(keys.F) or input:IsKeyDown(keys.Q) or ch:GetAttribute('busy') then cancel();return end
+        if continuous then
+            moving=h
+            h:Move(forward,true)
+        end
+        if blocked or not available then release();return end
+        if held or input:IsKeyDown(keys.LeftShift) then return end
+        local ok,result=pcall(press,shift)
+        held=ok and result~=false
+        if not held then available=false;refresh() end
+    end
+    s:subscribe(function(k)
+        if not alive then return end
+        if k=='hotkey' or k:sub(1,5)=='bind_' then refresh();if blocked then release() end end
+        if k=='freeCam' and s:get(k) then cancel()
+        elseif k=='runForward' and not s:get(k) then stopMotion()
+        elseif k=='autoRun' and not s:get(k) and not s:get('runForward') then release() end
+    end)
+    ctx:connect(input.WindowFocusReleased,function() focused=false;cancel() end)
+    ctx:connect(input.WindowFocused,function() focused=true end)
+    ctx:connect(input.TextBoxFocused,function() cancel() end)
+    ctx:connect(me.CharacterRemoving,function() cancel() end)
+    ctx:connect(me.OnTeleport,function(stage)
+        if stage==Enum.TeleportState.Started or stage==Enum.TeleportState.InProgress then transferring=true;cancel()
+        elseif stage==Enum.TeleportState.Failed then transferring=false end
+    end)
+    run:BindToRenderStep(name,Enum.RenderPriority.Character.Value+1,step)
+    return {stop=function()
+        if not alive then return end
+        alive=false;run:UnbindFromRenderStep(name);cancel()
+    end}
+end
+return AutoRun
 end
 modules['Main'] = function()
 local State=import('State')
@@ -5268,13 +5390,14 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.7.5'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.7.6'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
 function api.stop()
     if not api.alive then return end
     if api.targetPicker then api.targetPicker.close() end
+    if api.autoRun then api.autoRun.stop() end
     if api.tools then api.tools:stop() end
     if api.assist then api.assist:stop() end
     if api.lockOn then api.lockOn:stop() end; if api.stream then api.stream:stop() end; api.freeCam.stop(); api.alive=false; state:save(); ctx:destroy(); translator:stop(); world:stop(); esp:stop(); registry:stop()
@@ -5409,6 +5532,7 @@ local function refreshList()
 end
 ui:button(listing,'Обновить список',refreshList)
 ui:button(listing,'Повторить поиск в Workspace',function() registry:scan(); message('Поиск запущен') end)
+api.autoRun=import('AutoRun').new(api)
 api.assist=import('Assist').new(api)
 api.tools=import('Tools').new(api)
 p=ctx:tab('Настройки')
