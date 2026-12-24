@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.7.1 / standalone bundle
+-- Calamity Obsidian 1.7.2 / standalone bundle
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -19,6 +19,7 @@ State.defaults = {
     profile='default', bindings={}, bindingCategory='items', bindingPath='', bindingName='', objectSearch='',
     targetSearch='', onlySelected=false, selectedTargets={},
     levels=true, health=false, healthBar=false, espHz=30,
+    espPlateSmooth=55,espPlateOpacity=80,espPlateSlot=8,espPlateX=0,espPlateY=0,
     paletteInitialized=true,useCategoryColors=true,
     espColor_players='#53C8FF',espColor_items='#5AE294',espColor_quest='#FFD255',espColor_npc='#D6DEE8',
     espColor_hostile='#FF914D',espColor_bosses='#FF4358',espColor_curses='#B280FF',
@@ -85,6 +86,10 @@ function State.new()
         if k=='fightRange' then assert(v>=4 and v<=80) end
         if k=='damageColor' or k=='color' or k=='textColor' then assert(v:match('^#%x%x%x%x%x%x$'),'Expected #RRGGBB') end
         if k:sub(1,9)=='espColor_' then assert(v=='' or v:match('^#%x%x%x%x%x%x$'),'Expected #RRGGBB or empty') end
+        if k=='espPlateSlot' then assert(v%1==0 and v>=1 and v<=9) end
+        if k=='espPlateSmooth' then assert(v>=0 and v<=150) end
+        if k=='espPlateOpacity' then assert(v>=0 and v<=100) end
+        if k=='espPlateX' or k=='espPlateY' then assert(math.abs(v)<=300) end
         if k=='espHz' then assert(v>=10 and v<=60) end
         local limits={heavyLead={0,300},heavyCounterLead={20,350},dodgeLead={25,300},dodgeRange={4,30},dodgeCooldown={500,10000},counterRange={4,18},counterLead={20,350},chantDelay={80,500},healBelow={5,95},healUntil={10,100},rctEnergy={0,90},bandageStock={0,30},bankFree={0,20},bankKeep={0,100}}
         if limits[k] then assert(v>=limits[k][1] and v<=limits[k][2],'Invalid setting range') end
@@ -634,7 +639,7 @@ function Window.new(state)
     end)
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.7.1',15)
+    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.7.2',15)
     title.Font=Enum.Font.SourceSansBold; title.TextColor3=c.line; title.Size=UDim2.fromOffset(268,38)
     local current=ui:label(bar,'',14)
     current.Position=UDim2.fromOffset(268,0); current.Size=UDim2.new(1,-368,1,0)
@@ -730,7 +735,7 @@ function Window.new(state)
         title.Size=UDim2.fromOffset(268,folio and 52 or 38)
         title.Font=folio and Enum.Font.Antique or signal and Enum.Font.Code or Enum.Font.SourceSansBold
         title.TextSize=folio and 25 or signal and 16 or 15
-        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.7.1'
+        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.7.2'
         title.TextColor3=c.line
         current.Size=UDim2.new(1,folio and -510 or -368,1,0)
         current.TextTruncate=Enum.TextTruncate.AtEnd
@@ -1310,8 +1315,211 @@ end
 return Registry
 
 end
+modules['Nameplate'] = function()
+local Plate={}
+local textService=game:GetService('TextService')
+local measureArea=Vector2.new(8192,512)
+local dark=Color3.fromHex('0D1016')
+local light=Color3.fromHex('F3F6FA')
+local function label(panel,name)
+    local line=Instance.new('TextLabel')
+    line.Name=name;line:SetAttribute('ObsidianOwned',true);line.AutoLocalize=false
+    line.BackgroundTransparency=1;line.BorderSizePixel=0;line.Text=''
+    line.TextWrapped=false;line.TextTruncate=Enum.TextTruncate.AtEnd
+    line.TextXAlignment=Enum.TextXAlignment.Center;line.ZIndex=5
+    line.Parent=panel
+    return line
+end
+function Plate.new(parent)
+    local panel=Instance.new('Frame')
+    panel.Name='ESPInfo';panel.Visible=false;panel.BorderSizePixel=0;panel.ZIndex=4
+    panel.BackgroundColor3=dark;panel.Parent=parent
+    local stripe=Instance.new('Frame')
+    stripe.Name='Category';stripe.BorderSizePixel=0;stripe.ZIndex=5
+    stripe.Size=UDim2.new(0,2,1,0);stripe.Parent=panel
+    return {panel=panel,stripe=stripe,title=label(panel,'Title'),detail=label(panel,'Details')}
+end
+function Plate.style(p,style,tint)
+    local ink=style.syncColor and tint or style.textColor
+    local pale=ink.R*.299+ink.G*.587+ink.B*.114<.47
+    p.panel.BackgroundColor3=pale and light or dark
+    p.panel.BackgroundTransparency=1-style.opacity/100
+    p.stripe.BackgroundColor3=tint;p.stripe.Visible=style.opacity>0
+    p.title.TextColor3=ink;p.detail.TextColor3=ink
+    local outline=pale and light or dark
+    local stroke=style.opacity<45 and .08 or .75
+    p.title.TextStrokeColor3=outline;p.detail.TextStrokeColor3=outline
+    p.title.TextStrokeTransparency=stroke;p.detail.TextStrokeTransparency=stroke
+    if p.font~=style.font or p.size~=style.fontSize then
+        p.font=style.font;p.size=style.fontSize;p.reflow=true
+        p.title.Font=p.font;p.detail.Font=p.font
+        p.title.TextSize=p.size+1;p.detail.TextSize=p.size
+    end
+end
+local function measure(text,size,font)
+    if text=='' then return 0 end
+    return textService:GetTextSize(text,size,font,measureArea).X
+end
+local function layout(p,title,details,sample)
+    if p.title.Text~=title then p.title.Text=title end
+    if p.detail.Text~=details then p.detail.Text=details end
+    p.empty=title=='' and details==''
+    if p.empty then Plate.hide(p);return end
+    if p.measuredTitle==title and p.sample==sample and not p.reflow then return end
+    p.measuredTitle=title;p.sample=sample;p.reflow=false
+    local first=title~='' and p.size+5 or 0
+    local second=details~='' and p.size+4 or 0
+    p.title.Visible=first>0;p.detail.Visible=second>0
+    p.title.Position=UDim2.fromOffset(9,3);p.title.Size=UDim2.new(1,-16,0,first)
+    p.detail.Position=UDim2.fromOffset(9,3+first);p.detail.Size=UDim2.new(1,-16,0,second)
+    p.height=first+second+6
+    p.width=math.ceil(math.max(measure(title,p.size+1,p.font),measure(sample,p.size,p.font),38))+22
+end
+function Plate.hide(p)
+    if p.panel.Visible then p.panel.Visible=false end
+    p.x=nil;p.y=nil;p.studs=nil
+end
+function Plate.update(p,name,level,distance,health,status,now)
+    -- Hysteresis avoids flipping a distance digit at a half-stud boundary.
+    if distance then
+        if not p.studs or math.abs(distance-p.studs)>12 or (now>=p.nextDistance and math.abs(distance-p.studs)>.75) then
+            p.studs=math.round(distance);p.nextDistance=now+.12
+        end
+    else p.studs=nil end
+    if not p.reflow and p.name==name and p.level==level and p.lastDistance==p.studs and p.health==health and p.status==status then return end
+    p.name=name;p.level=level;p.lastDistance=p.studs;p.health=health;p.status=status
+    local title=name or ''
+    if level then title=title..(title~='' and '   ' or '')..'Ур. '..tostring(level) end
+    local details=health or status or ''
+    local sample=details
+    if health then
+        -- Reserve enough space for full HP, even while a hit changes the digit count.
+        local current,maximum=health:match('HP (%d+) / (%d+)')
+        if maximum then
+            local digits=string.rep('8',math.max(#current,#maximum))
+            sample='HP '..digits..' / '..digits
+        end
+    end
+    if p.studs then
+        local suffix=details~='' and '   ·   ' or ''
+        local prefix=status and '~' or ''
+        details=prefix..tostring(p.studs)..' st'..suffix..details
+        sample=prefix..'88888 st'..suffix..sample
+    end
+    layout(p,title,details,sample)
+end
+function Plate.anchor(p,part,cf,size,humanoid)
+    if part and part.Parent then
+        if p.part~=part then
+            -- The animated bounding box includes limbs, weapons and temporary effects.
+            local model=part.Parent
+            local hip=humanoid and humanoid.HipHeight or 0
+            if hip<=0 then
+                local leg=model:FindFirstChild('Left Leg')
+                if leg and leg:IsA('BasePart') then hip=leg.Size.Y end
+            end
+            local half=part.Size.Y*.5
+            local head=model:FindFirstChild('Head')
+            p.below=hip>0 and hip+half or math.max(half,size.Y*.5)
+            p.above=head and head:IsA('BasePart') and math.max(half,head.Position.Y-part.Position.Y+head.Size.Y*.5) or p.below
+            p.radius=math.max(part.Size.X,part.Size.Z)*.5
+            p.part=part;p.x=nil
+        end
+        p.point=nil
+    else
+        p.part=nil;p.point=cf.Position
+        p.above=size.Y*.5;p.below=p.above;p.radius=math.max(size.X,size.Z)*.5
+    end
+end
+function Plate.axes(slot)
+    return (slot-1)%3-1,math.floor((slot-1)/3)-1
+end
+function Plate.place(x,y,width,height,view,ax,ay,ox,oy)
+    local left=x+(ax-1)*width*.5+ax*7+ox
+    local top=y+(ay-1)*height*.5+ay*6+oy
+    return math.clamp(math.round(left),4,view.X-width-4),math.clamp(math.round(top),4,view.Y-height-4),left,top
+end
+function Plate.follow(x,y,tx,ty,dt,ms)
+    if not x or ms<=0 or dt>.15 then return tx,ty end
+    local dx,dy=tx-x,ty-y
+    local d2=dx*dx+dy*dy
+    if d2>80*80 then return tx,ty end
+    -- Time-based smoothing with a bounded trail on fast camera pans.
+    local remain=math.exp(-dt*1000/ms)
+    if d2>36 then remain=math.min(remain,6/math.sqrt(d2)) end
+    return tx-dx*remain,ty-dy*remain
+end
+function Plate.move(p,camera,view,dt,style)
+    if p.empty then return end
+    local point=p.point
+    if p.part and p.part.Parent then point=p.part.Position end
+    if not point or view.X<20 or view.Y<p.height+8 then Plate.hide(p);return end
+    local ax,ay=style.ax,style.ay
+    if p.above then
+        if ay~=0 then point+=Vector3.new(0,ay<0 and p.above or -p.below,0) end
+        if ax~=0 then point+=camera.CFrame.RightVector*(ax*p.radius) end
+    end
+    local pos=camera:WorldToViewportPoint(point)
+    if not (pos.Z>.05 and math.abs(pos.X)<1e7 and math.abs(pos.Y)<1e7) then Plate.hide(p);return end
+    -- Keep the label readable if just its anchor crosses the edge of the screen.
+    if pos.X<0 or pos.X>view.X or pos.Y<0 or pos.Y>view.Y then
+        local center=p.part and p.part.Position or p.point
+        local _,visible=camera:WorldToViewportPoint(center)
+        if not visible then Plate.hide(p);return end
+    end
+    local width=math.min(p.width,view.X-8)
+    if width~=p.lastWidth or p.height~=p.lastHeight then
+        p.panel.Size=UDim2.fromOffset(width,p.height)
+        p.lastWidth=width;p.lastHeight=p.height
+    end
+    if p.slot~=style.slot then p.x=nil;p.slot=style.slot end
+    p.x,p.y=Plate.follow(p.x,p.y,pos.X,pos.Y,dt,style.smooth)
+    local x,y,desiredX,desiredY=Plate.place(p.x,p.y,width,p.height,view,ax,ay,style.ox,style.oy)
+    -- Do not alternate adjacent pixels when a stationary projection straddles a rounding boundary.
+    if style.smooth>0 and p.panel.Visible and p.left then
+        if math.abs(desiredX-p.left)<.75 and p.left+width<=view.X-4 then x=p.left end
+        if math.abs(desiredY-p.top)<.75 and p.top+p.height<=view.Y-4 then y=p.top end
+    end
+    if x~=p.left or y~=p.top then
+        p.panel.Position=UDim2.fromOffset(x,y);p.left=x;p.top=y
+    end
+    if not p.panel.Visible then p.panel.Visible=true end
+end
+function Plate.controls(ui,section,state)
+    local caption=ui:label(section,'Положение плашки относительно цели',14)
+    caption.Font=Enum.Font.SourceSansBold
+    local grid=ui:make('Frame',{Name='PlatePositions',BackgroundTransparency=1,Size=UDim2.new(1,0,0,98)},section)
+    local names={'Сверху слева','Сверху','Сверху справа','Слева','По центру','Справа','Снизу слева','Снизу','Снизу справа'}
+    local buttons={}
+    for i,name in ipairs(names) do
+        local col,row=Plate.axes(i)
+        local b=ui:button(grid,name,function() state:set('espPlateSlot',i) end)
+        b.Size=UDim2.new(1/3,-4,0,30);b.Position=UDim2.new((col+1)/3,2,0,(row+1)*34)
+        b.TextWrapped=true;b.TextSize=13
+        buttons[i]=b
+    end
+    local function refresh()
+        for i,b in ipairs(buttons) do
+            local selected=i==state:get('espPlateSlot')
+            ui:setButtonColor(b,selected and ui.colors.accent or ui.colors.surface)
+            b.TextColor3=selected and ui.colors.onAccent or ui.colors.text
+        end
+    end
+    ui:bind('espPlateSlot',refresh)
+    table.insert(ui.skinControls,refresh)
+    ui:slider(section,'Сдвиг по X, пикс.','espPlateX',-300,300,1)
+    ui:slider(section,'Сдвиг по Y, пикс.','espPlateY',-300,300,1)
+    ui:button(section,'Вернуть вниз по центру',function()
+        state:set('espPlateSlot',8);state:set('espPlateX',0);state:set('espPlateY',0)
+    end)
+    ui:slider(section,'Плавность, мс','espPlateSmooth',0,150,5)
+    ui:slider(section,'Непрозрачность фона, %','espPlateOpacity',0,100,5)
+end
+return Plate
+end
 modules['ESP'] = function()
 local ESP={}
+local Plate=import('Nameplate')
 function ESP.playerRoot(character)
     if not character or not character.Parent then return nil end
     local root=character:FindFirstChild('HumanoidRootPart')
@@ -1332,10 +1540,22 @@ function ESP.new(state,ctx,registry,selection)
     local players=game:GetService('Players')
     local root=Instance.new('ScreenGui'); root.Name='ObsidianESP'; root.IgnoreGuiInset=true; root.ResetOnSpawn=false; root.DisplayOrder=2900; root.Parent=ctx.gui.Parent
     local highlights=Instance.new('Folder'); highlights.Name='ObsidianLocalHighlights'; highlights.Parent=workspace
-    local style,revision={},0
-    local styleKeys={useCategoryColors=true,color=true,textColor=true,syncColor=true,thickness=true,style=true,fill=true,font=true,fontSize=true,names=true,distances=true,levels=true,health=true,healthBar=true}
+    local style,revision,plates={},0,{}
+    local styleKeys={espPlateOpacity=true,useCategoryColors=true,color=true,textColor=true,syncColor=true,thickness=true,style=true,fill=true,font=true,fontSize=true,names=true,distances=true,levels=true,health=true,healthBar=true}
+    local function placement()
+        local v=state.values
+        style.slot=v.espPlateSlot
+        style.ax,style.ay=Plate.axes(style.slot)
+        style.ox,style.oy=v.espPlateX,v.espPlateY
+        style.smooth=v.espPlateSmooth
+    end
+    placement()
+    state:subscribe(function(k)
+        if k:sub(1,8)=='espPlate' then placement() end
+    end)
     local function refreshStyle()
         local v=state.values
+        style.opacity=v.espPlateOpacity
         local ok,tint=pcall(Color3.fromHex,v.color); style.color=ok and tint or Color3.fromHex('B65353')
         local textOK,textColor=pcall(Color3.fromHex,v.textColor); style.textColor=v.syncColor and style.color or (textOK and textColor or Color3.new(1,1,1))
         style.thickness=math.clamp(v.thickness,1,6); style.mode=v.style
@@ -1357,21 +1577,21 @@ function ESP.new(state,ctx,registry,selection)
     state:subscribe(function(key) if styleKeys[key] or key:sub(1,9)=='espColor_' then refreshStyle() end end)
     local function remove(o)
         local e=self.entries[o]
-        if e then e.frame:Destroy(); if e.highlight then e.highlight:Destroy() end; self.entries[o]=nil end
+        if e then e.plate.panel:Destroy();e.frame:Destroy(); if e.highlight then e.highlight:Destroy() end; self.entries[o]=nil end
     end
     local function entry(o)
         local e=self.entries[o]; if e then return e end
         local frame=Instance.new('Frame'); frame.BackgroundTransparency=1; frame.BorderSizePixel=0; frame.Visible=false; frame.Parent=root
-        local label=Instance.new('TextLabel'); label:SetAttribute('ObsidianOwned',true); label.BackgroundTransparency=1; label.Size=UDim2.new(1,160,0,40); label.Position=UDim2.new(0,-80,1,2); label.TextStrokeTransparency=0; label.TextStrokeColor3=Color3.new(); label.AutoLocalize=false; label.Parent=frame
         local lines,geometry={},{}
         for i=1,8 do local l=Instance.new('Frame'); l.BorderSizePixel=0; l.Parent=frame; lines[i]=l; geometry[i]={} end
         local bar=Instance.new('Frame'); bar.BackgroundColor3=Color3.fromHex('151515'); bar.BorderSizePixel=0; bar.Position=UDim2.fromOffset(-7,0); bar.Size=UDim2.new(0,4,1,0); bar.Visible=false; bar.Parent=frame
         local hp=Instance.new('Frame'); hp.BorderSizePixel=0; hp.AnchorPoint=Vector2.new(0,1); hp.Position=UDim2.fromScale(0,1); hp.Size=UDim2.fromScale(1,1); hp.Parent=bar
-        e={frame=frame,label=label,lines=lines,geometry=geometry,bar=bar,hp=hp,revision=-1,shown=false,height=40}
+        e={frame=frame,plate=Plate.new(root),lines=lines,geometry=geometry,bar=bar,hp=hp,revision=-1,shown=false}
         self.entries[o]=e; return e
     end
     local function hide(e)
         if e.shown then
+            Plate.hide(e.plate)
             e.frame.Visible=false; if e.highlight then e.highlight.Enabled=false end
             e.shown=false
         end
@@ -1388,8 +1608,8 @@ function ESP.new(state,ctx,registry,selection)
             e.highlight.FillColor=tint; e.highlight.OutlineColor=tint; e.highlight.FillTransparency=style.fill
             e.highlight.Enabled=e.shown and style.mode=='Highlight' and not marker
         end
-        e.label.Font=style.font; e.label.TextSize=style.fontSize; e.label.TextColor3=style.syncColor and tint or style.textColor
-        e.revision=revision; e.forceText=true; e.lastW=nil
+        Plate.style(e.plate,style,tint)
+        e.revision=revision;e.lastW=nil
     end
     local function rect(e,index,x,y,w,h)
         local previous=e.geometry[index]; local line=e.lines[index]
@@ -1406,10 +1626,15 @@ function ESP.new(state,ctx,registry,selection)
         if not prior or prior.pos~=value or prior.party~=party then prior={pos=value,seen=now,party=party}; distant[player]=prior end
         return prior.pos,now-prior.seen
     end
-    local function draw(o,target,camera,origin,viewport,maxDistance,values)
+    local function draw(o,target,camera,origin,viewport,maxDistance,values,now)
         if not values.enabled or not values[target.category] then if self.entries[o] then remove(o) end; return end
         if not selection:allows(target) then return end
-        if target.category=='players' and not ESP.playerRoot(o) then return end
+        local humanoid=target.humanoid
+        local part=humanoid and humanoid.RootPart
+        if target.category=='players' then
+            part=ESP.playerRoot(o)
+            if not part then return end
+        end
         local cf,size=registry:bounds(o); if not cf then return end
         local distance=(cf.Position-origin).Magnitude
         if distance>maxDistance then return end
@@ -1435,33 +1660,23 @@ function ESP.new(state,ctx,registry,selection)
             rect(e,7,w-t,0,t,ly); rect(e,8,w-t,h-ly,t,ly)
             e.lastW=w; e.lastH=h
         end
-        local name=style.names and target.name or nil
-        if style.levels and type(target.level)=='number' then
-            name=(name and name..'  ' or '')..'Ур. '..tostring(target.level)
-        end
-        local distanceText=style.distances and string.format('[ %.0f studs ]',distance) or nil
+        local level=style.levels and type(target.level)=='number' and target.level or nil
         local healthText
-        local humanoid=target.humanoid
         local ratio=style.healthBar and humanoid and humanoid.Parent and humanoid.MaxHealth>0 and math.clamp(humanoid.Health/humanoid.MaxHealth,0,1) or nil
         if e.bar.Visible~=(ratio~=nil) then e.bar.Visible=ratio~=nil end
         if ratio and ratio~=e.ratio then e.ratio=ratio; e.hp.Size=UDim2.fromScale(1,ratio); e.hp.BackgroundColor3=Color3.fromRGB(math.floor(220*(1-ratio)+35),math.floor(45+190*ratio),65) end
         if style.health and humanoid and humanoid.Parent then healthText=ESP.healthText(humanoid.Health,humanoid.MaxHealth) end
-        if e.forceText or name~=e.name or distanceText~=e.distance or healthText~=e.health then
-            local lines={}
-            if name then lines[#lines+1]=name end
-            if distanceText then lines[#lines+1]=distanceText end
-            if healthText then lines[#lines+1]=healthText end
-            local text=table.concat(lines,'\n'); if e.text~=text then e.label.Text=text; e.text=text end
-            local height=healthText and math.max(40,#lines*(style.fontSize+3)) or 40
-            if e.height~=height then e.label.Size=UDim2.new(1,160,0,height); e.height=height end
-            e.forceText=false; e.name=name; e.distance=distanceText; e.health=healthText
-        end
+        local p=e.plate
+        Plate.anchor(p,part,cf,size,humanoid)
+        local labelDistance=style.distances and (part and (part.Position-origin).Magnitude or distance) or nil
+        Plate.update(p,style.names and target.name or nil,level,labelDistance,healthText,nil,now)
+        if not p.empty then plates[#plates+1]=p end
         if not e.shown then
             e.frame.Visible=true; if e.highlight then e.highlight.Enabled=style.mode=='Highlight' and not e.marker end; e.shown=true
         end
         self.visible+=1
     end
-    local function drawFar(player,pos,age,camera,origin,viewport,maxDistance)
+    local function drawFar(player,pos,age,camera,origin,viewport,maxDistance,now)
         if not selection:allows({selectionKey=selection:key(player,player),category='players'}) then return end
         local distance=(pos-origin).Magnitude
         if distance>maxDistance then return end
@@ -1482,34 +1697,33 @@ function ESP.new(state,ctx,registry,selection)
             e.lastW=8;e.lastH=8
         end
         e.bar.Visible=false
-        local text=(style.names and player.DisplayName..' (@'..player.Name..')\n' or '')..(style.distances and string.format('[ ~%.0f studs ]\n',distance) or '')..(age>20 and 'Последняя позиция' or 'PartyPos · приблизительно')
-        if e.text~=text then e.label.Text=text;e.text=text end
-        local height=math.max(40,(1+(style.names and 1 or 0)+(style.distances and 1 or 0))*(style.fontSize+3))
-        if e.height~=height then e.label.Size=UDim2.new(1,160,0,height);e.height=height end
+        local p=e.plate
+        p.point=pos
+        local title=style.names and player.DisplayName..' (@'..player.Name..')' or nil
+        Plate.update(p,title,nil,style.distances and distance or nil,nil,age>20 and 'Последняя позиция' or 'PartyPos · приблизительно',now)
+        if not p.empty then plates[#plates+1]=p end
         if not e.shown then e.frame.Visible=true;e.shown=true end
         self.visible+=1
     end
-    ctx:connect(game:GetService('RunService').RenderStepped,function(dt)
-        self.elapsed+=dt; local interval=1/state:get('espHz'); if self.elapsed<interval then return end; self.elapsed%=interval
-        local camera=workspace.CurrentCamera; if not camera then return end
-        local started=os.clock()
+    local function collect(camera,started)
+        table.clear(plates)
         local character=players.LocalPlayer.Character
         local part=character and character:FindFirstChild('HumanoidRootPart')
         local origin=part and part.Position or camera.CFrame.Position
         local viewport=camera.ViewportSize; local values=state.values; local maxDistance=math.max(0,values.distance)
         frameNumber+=1; self.visible=0
-        if values.enabled then for object,target in pairs(registry.targets) do
+        for object,target in pairs(registry.targets) do
             if object.Parent and values[target.category] then
-                local ok,message=pcall(draw,object,target,camera,origin,viewport,maxDistance,values)
+                local ok,message=pcall(draw,object,target,camera,origin,viewport,maxDistance,values,started)
                 if not ok then self.errors+=1; self.lastError=tostring(message); if self.entries[object] then self.entries[object].seen=nil; hide(self.entries[object]) end end
             end
-        end end
+        end
         -- Replicated party coordinates are coarse markers, not combat targets.
         for _,p in ipairs(players:GetPlayers()) do
             if p~=players.LocalPlayer then
                 local pos,age=sampleFar(p,started)
-                if pos and values.enabled and values.players and values.farPlayers and not ESP.playerRoot(p.Character) then
-                    local ok,message=pcall(drawFar,p,pos,age,camera,origin,viewport,maxDistance)
+                if pos and values.players and values.farPlayers and not ESP.playerRoot(p.Character) then
+                    local ok,message=pcall(drawFar,p,pos,age,camera,origin,viewport,maxDistance,started)
                     if not ok then self.errors+=1;self.lastError=tostring(message) end
                 end
             end
@@ -1517,15 +1731,41 @@ function ESP.new(state,ctx,registry,selection)
         for p in pairs(distant) do if p.Parent~=players then distant[p]=nil end end
         for object,e in pairs(self.entries) do
             if object:IsA('Player') then
-                if not values.enabled or not values.players or not values.farPlayers or object.Parent~=players then remove(object)
+                if not values.players or not values.farPlayers or object.Parent~=players then remove(object)
                 elseif e.seen~=frameNumber then hide(e) end
-            elseif not object.Parent or not registry.targets[object] or (values.enabled and not values[registry.targets[object].category]) then remove(object)
+            elseif not object.Parent or not registry.targets[object] or not values[registry.targets[object].category] then remove(object)
             elseif e.seen~=frameNumber then hide(e) end
         end
+    end
+    -- Only project visible nameplates after the camera moves. Box scans stay at espHz.
+    local run=game:GetService('RunService')
+    local binding='ObsidianPlates_'..game:GetService('HttpService'):GenerateGUID(false)
+    run:BindToRenderStep(binding,Enum.RenderPriority.Last.Value+2,function(dt)
+        local camera=workspace.CurrentCamera
+        if not camera or not state.values.enabled then
+            if root.Enabled then
+                root.Enabled=false;table.clear(plates);self.visible=0
+                for _,e in pairs(self.entries) do hide(e) end
+            end
+            return
+        end
+        local started=os.clock()
+        local interval=1/state.values.espHz
+        self.elapsed+=dt
+        if not root.Enabled or self.elapsed>=interval then
+            root.Enabled=true;self.elapsed%=interval
+            collect(camera,started)
+        end
+        local view=camera.ViewportSize
+        for _,p in ipairs(plates) do Plate.move(p,camera,view,dt,style) end
         local elapsed=os.clock()-started
         self.performance.frames+=1; self.performance.seconds+=elapsed; self.performance.maxSeconds=math.max(self.performance.maxSeconds,elapsed)
     end)
-    function self:stop() for object in pairs(self.entries) do remove(object) end; root:Destroy(); highlights:Destroy() end
+    function self:stop()
+        run:UnbindFromRenderStep(binding);table.clear(plates)
+        for object in pairs(self.entries) do remove(object) end
+        root:Destroy();highlights:Destroy()
+    end
     return self
 end
 return ESP
@@ -4731,7 +4971,7 @@ function Transfer.mount(api,ui,page)
     end
     local queued=false
     local function refresh()
-        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.7.1 из GitHub.' or 'Автозапуск отключён.'
+        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.7.2 из GitHub.' or 'Автозапуск отключён.'
     end
     refresh()
     state:subscribe(function(k) if k=='autoTeleport' then refresh() end end)
@@ -4780,7 +5020,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.7.1'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.7.2'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
@@ -4814,6 +5054,7 @@ for _,spec in ipairs({{'Игроки','players'},{'Предметы / ресур
 ui:toggle(categories,'Дальние игроки (PartyPos)','farPlayers',true)
 api.targetPicker=TargetPicker.new(p,state,ctx,registry,selection)
 local typography=ui:section(p,'ПОДПИСИ')
+import('Nameplate').controls(ui,typography,state)
 ui:toggle(typography,'Имена / ники','names',true)
 ui:toggle(typography,'Расстояние','distances',true)
 ui:toggle(typography,'Уровень игрока','levels',true)
