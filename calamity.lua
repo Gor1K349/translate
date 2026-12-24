@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.7.6 / standalone bundle
+-- Calamity Obsidian 1.7.7 / standalone bundle
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -29,7 +29,7 @@ State.defaults = {
     lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
     attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,partyCheck=true,fightPlayers=false,fightRange=18,
     pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,clickMs=35,damageCounter=false,damageRange=350,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
-    chainGuard=true,ogiDefense=true,reserveParry=true,dodgeBurst=false,autoDodge=false,bind_autoDodge='—',dodgeLead=145,dodgeCooldown=3500,dodgeRange=12,dodgeHeavyOnly=false,
+    parryMode='Старая',weaponGuard=true,rushRange=21,chainGuard=true,ogiDefense=true,reserveParry=true,dodgeBurst=false,autoDodge=false,bind_autoDodge='—',dodgeLead=145,dodgeCooldown=3500,dodgeRange=12,dodgeHeavyOnly=false,
     uprootDefense=false,checkCharge=true,heavyLead=110,heavyCounterLead=190,heldCounter=true,delayedCuts=true,
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     autoBlackFlash=false,bind_autoBlackFlash='—',flashOffset=0,autoDefend=false,defenseMode='Parry',defenseFallback='Block',defenseCritical='Parry',dodgeDirection='Back',
@@ -54,6 +54,7 @@ function State.new()
         if typeof(v)=='number' then assert(v==v and math.abs(v)<1e8,'Invalid number') end
         local options={style={'Box','Corners','Highlight'},font={'Code','Gotham','Arial','SourceSansBold'},fog={'Game','Off','Custom'},bindingCategory={'items','quest','npc','hostile','bosses','curses','zones','shrines','bossGates'},tab=State.tabs,skin=State.skins}
         options.serverRegion={'Все','Европа','Северная Америка','Южная Америка','Азия','Океания','Ближний Восток','Африка'}; options.defenseMode={'Parry','Block','Dodge'}; options.defenseFallback={'None','Block','Dodge','Parry'}; options.defenseCritical={'Parry','Block','Dodge','Ignore'}; options.dodgeDirection={'Back','Left','Right','Forward'}; options.gearStat={'Strength','Defense','Agility','Intelligence','Output','Barrier','Reserves'}
+        options.parryMode={'Старая','Новая'}
         if options[k] then assert(table.find(options[k],v),'Invalid option: '..k) end
         if k=='hotkey' or k:sub(1,5)=='bind_' then
             if v~='—' or k=='hotkey' then
@@ -94,7 +95,7 @@ function State.new()
         if k=='espOutlineWidth' then assert(v>=1 and v<=3 and v%1==0) end
         if k=='espPlateX' or k=='espPlateY' then assert(math.abs(v)<=300) end
         if k=='espHz' then assert(v>=10 and v<=60) end
-        local limits={heavyLead={0,300},heavyCounterLead={20,350},dodgeLead={25,300},dodgeRange={4,30},dodgeCooldown={500,10000},counterRange={4,18},counterLead={20,350},chantDelay={80,500},healBelow={5,95},healUntil={10,100},rctEnergy={0,90},bandageStock={0,30},bankFree={0,20},bankKeep={0,100}}
+        local limits={rushRange={4,30},heavyLead={0,300},heavyCounterLead={20,350},dodgeLead={25,300},dodgeRange={4,30},dodgeCooldown={500,10000},counterRange={4,18},counterLead={20,350},chantDelay={80,500},healBelow={5,95},healUntil={10,100},rctEnergy={0,90},bandageStock={0,30},bankFree={0,20},bankKeep={0,100}}
         if limits[k] then assert(v>=limits[k][1] and v<=limits[k][2],'Invalid setting range') end
         if k=='selectedTargets' then for key,selected in pairs(v) do assert(type(key)=='string' and type(selected)=='boolean','Invalid selected target') end end
         self.values[k]=v
@@ -649,7 +650,7 @@ function Window.new(state)
     end)
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.7.6',15)
+    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.7.7',15)
     title.Font=Enum.Font.SourceSansBold; title.TextColor3=c.line; title.Size=UDim2.fromOffset(268,38)
     local current=ui:label(bar,'',14)
     current.Position=UDim2.fromOffset(268,0); current.Size=UDim2.new(1,-368,1,0)
@@ -745,7 +746,7 @@ function Window.new(state)
         title.Size=UDim2.fromOffset(268,folio and 52 or 38)
         title.Font=folio and Enum.Font.Antique or signal and Enum.Font.Code or Enum.Font.SourceSansBold
         title.TextSize=folio and 25 or signal and 16 or 15
-        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.7.6'
+        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.7.7'
         title.TextColor3=c.line
         current.Size=UDim2.new(1,folio and -510 or -368,1,0)
         current.TextTruncate=Enum.TextTruncate.AtEnd
@@ -2690,7 +2691,7 @@ function Recorder.new(api,page,metrics)
     local help=ui:label(section,'Включи запись перед боем. После выключения отправь JSON для анализа. Запись не меняет тайминги автоматически.',12)
     help.TextWrapped=true;help.Size=UDim2.new(1,0,0,42)
     local recordedSettings={'autoParry','autoCounter','autoDodge','autoBurst','leadMs','heavyLead','counterLead','heavyCounterLead',
-        'dodgeLead','dodgeCooldown','dodgeRange','dodgeHeavyOnly','dodgeBurst','reserveParry','chainGuard','ogiDefense','hitTimes','earlyMs','pvpLatency','fightRange','counterRange','holdMs',
+        'dodgeLead','dodgeCooldown','dodgeRange','dodgeHeavyOnly','dodgeBurst','reserveParry','parryMode','weaponGuard','rushRange','chainGuard','ogiDefense','hitTimes','earlyMs','pvpLatency','fightRange','counterRange','holdMs',
         'holdThroughHit','delayedCuts','checkCharge','heldCounter','adaptiveM1','interrupt','assetTimings','partyCheck','fightPlayers'}
     local function emit(s,event)
         if not s.running then return end
@@ -2776,6 +2777,9 @@ function Recorder.new(api,page,metrics)
         local row={serial=serial,actor=actor,model=model,animator=animator,id=id,speed=t.Speed}
         s.tracks[t]=row
         local v=stateOf(t);v.type='track_start';v.track=serial;v.actor=actor;v.id=id;v.animation=anim and anim:GetFullName();v.priority=t.Priority.Name;v.existing=existing
+        -- The same player can switch weapons without getting a new actor id.
+        local weapon=model and model:GetAttribute('Weapon')
+        if type(weapon)=='string' then v.weapon=weapon end
         emit(s,v);queueAsset(s,id,v.animation)
         if not t.Looped then
             row.speedChanged=t:GetPropertyChangedSignal('Speed'):Connect(function()
@@ -2894,6 +2898,8 @@ function Recorder.new(api,page,metrics)
             event.track=v.serial
             event.charged=v.charged==true
             event.followUp=v.followUp==true
+            event.weapon=v.weapon
+            event.response=v.response
             if row and row.serial==v.serial then
                 event.pos=rounded(v.track.TimePosition)
                 event.speed=rounded(v.track.Speed)
@@ -3159,7 +3165,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   self.offsets[key]=Combat.adapt(self.offsets[key] or 0,result)
   -- A stun or a block can arrive before the next swing. Keep the existing
   -- bounded hold in that case. A confirmed parry can still arm smartClick.
-  if isDown() and (result=="parry" or not (s:get("chainGuard") and s:get("holdThroughHit"))) then release() end
+  if isDown() and (result=="parry" or not (s:get("parryMode")=="Новая" and s:get("chainGuard") and s:get("holdThroughHit"))) then release() end
  end
 
  local mouseUpAt,verifyUntil
@@ -3318,7 +3324,7 @@ function Combat.new(api,ui,ready,release,isDown,flash)
   local ch=me.Character
   local h=ch and ch:FindFirstChildOfClass("Humanoid")
   local a=h and h:FindFirstChildOfClass("Animator")
-  if not (count or s:get("recordAttacks") or s:get("autoDodge") or s:get("autoCounter") or (s:get("autoParry") and (s:get("adaptiveM1") or s:get("chainGuard"))) or s:get("interrupt") or s:get("smartClick")) or not a or h.Health<=0 then
+  if not (count or s:get("recordAttacks") or s:get("autoDodge") or s:get("autoCounter") or (s:get("autoParry") and (s:get("adaptiveM1") or (s:get("parryMode")=="Новая" and s:get("chainGuard")))) or s:get("interrupt") or s:get("smartClick")) or not a or h.Health<=0 then
    if char then clear() end
    return
   end
@@ -3446,6 +3452,40 @@ end
 function Response.budget(left,lead,guard,limited)
     if not guard then return true end
     return math.min(left,lead)>=(limited and 180 or 130)
+end
+-- Build 1328 PvP captures 1798134398, 1798135500 and 1798136308.
+-- Policies are choices, not claims about unblockable hits. Keep asset times intact.
+local reactions={
+    ['77614346729916']='F',['92432336078269']='F',['100221521555535']='Counter',['113083274222386']='F',
+    ['81177407930567']='Q', -- Playful Cloud Critical
+    ['88092119912221']='Counter',['97159266591450']='F',['129219825970806']='F',['97871419492813']='F',
+    ['91054245077721']='Counter',['85365041191524']='Q', -- Tanto RunAttack / Critical
+    ['111715596474174']='Q',['72773342431545']='F', -- Shade Step / Blade Flurry
+    ['79550318979253']='Counter',['95544096191559']='F',['115384582499378']='F',['139313562097224']='F',
+    ['122677797309770']='Counter',
+}
+function Response.route(id,charged)
+    local choice=reactions[id]
+    if charged and choice=='Counter' and (id=='88092119912221' or id=='100221521555535') then return 'F' end
+    return choice
+end
+function Response.pvpAngle(id,d,dot,charged)
+    -- Only relax the cone inside the user's range and at close contact.
+    if not reactions[id] then return false end
+    if d<=6 and dot>=0 then return true end
+    if id=='81177407930567' then return d<=3 and dot>=-.13 end
+    if id=='77614346729916' then return d<=4.61 and dot>=-.93 end
+    if id=='129219825970806' then return d<=4.05 and dot>=-.85 end
+    if id=='88092119912221' and charged then return d<=1.55 and dot>=-.77 end
+    return false
+end
+-- Extend the hold through observed late contact, without inventing extra hits.
+-- Blade Flurry: block at 213/329/679/796, final parry at 1017 (track 4933).
+local lastContact={['72773342431545']=1017,['85365041191524']=1285,['111715596474174']=854,['81177407930567']=1094}
+function Response.extendHold(id,pos,speed,duration)
+    local last=lastContact[id]
+    if not last or speed<=0 then return duration end
+    return math.max(duration,math.min((last-pos*1000)/speed+30,id=='72773342431545' and 1100 or 500))
 end
 function Response.advance(v,pos,speed,impact,now)
     if pos>=impact then v.pauseAt=nil; return false end
@@ -3637,11 +3677,24 @@ function Tools.new(api)
     ui:slider(loot,'Радиус, studs','lootRange',25,5000,25)
     ui:input(loot,'Название или редкость','lootFilter',nil,true)
     ui:toggle(loot,'Включать проклятые сферы','lootOrbs')
-    local fight=ui:section(defense,'ЗАЩИТА  /  ПРИОРИТЕТ Q → COUNTER KICK → F')
+    local fight=ui:section(defense,'ЗАЩИТА')
+    ui:dropdown(fight,'Система парирования','parryMode',{'Старая','Новая'})
+    local modeHint=ui:label(fight,'',12)
+    modeHint.TextWrapped=true;modeHint.Size=UDim2.new(1,0,0,44)
+    local function describeMode()
+        modeHint.Text=s:get('parryMode')=='Старая' and '1.7.4 · Без приоритета F после оглушения. Общая очередь Q → Counter Kick → F.'
+            or '1.7.5 · Приоритет F в серии можно включить ниже. Учитываются боковые удары катаны.'
+    end
+    describeMode()
+    s:subscribe(function(k) if k=='parryMode' then describeMode() end end)
+    ui:toggle(fight,'PvP · выбор защиты по оружию','weaponGuard')
+    local weaponHint=ui:label(fight,'Playful Cloud, Tanto и Split Soul · отдельные реакции в обоих режимах. Выключи для общей очереди.',12)
+    weaponHint.TextWrapped=true;weaponHint.Size=UDim2.new(1,0,0,44)
+    ui:slider(fight,'Tanto · радиус с разбега','rushRange',4,30,1)
     ui:toggle(fight,'Уклонение Q','autoDodge')
     ui:toggle(fight,'Counter Kick','autoCounter')
     ui:toggle(fight,'Парирование F','autoParry')
-    ui:toggle(fight,'Приоритет F в серии ударов','chainGuard')
+    ui:toggle(fight,'Новая · приоритет F в серии','chainGuard')
     ui:toggle(fight,'Auto Burst после урона','autoBurst')
     ui:toggle(fight,'Индикатор атак','attackWarn')
     ui:toggle(fight,'Учитывать игроков','fightPlayers')
@@ -3669,7 +3722,7 @@ function Tools.new(api)
     ui:slider(kick,'Радиус, studs','counterRange',4,18,1)
     ui:slider(kick,'Опережение, мс','counterLead',20,350,5)
     local parry=ui:section(defense,'ПАРИРОВАНИЕ  /  F')
-    local chainHint=ui:label(parry,'В серии после оглушения или блока F получает приоритет на 0,75 с. Вблизи учитываются боковые удары катаны.',12)
+    local chainHint=ui:label(parry,'Новая система · приоритет F действует 0,75 с после оглушения или блока и учитывает боковые удары катаны.',12)
     chainHint.TextWrapped=true;chainHint.Size=UDim2.new(1,0,0,48)
     ui:toggle(parry,'Запас на F после Q и Counter Kick','reserveParry')
     local reserveHint=ui:label(parry,'При замахе или окне короче 130 мс приоритет у F. После двух неподтверждённых попыток порог на 6 с вырастет до 180 мс.',12)
@@ -3899,6 +3952,10 @@ function Tools.new(api)
             end
             local now=os.clock()
             local v={track=track,o=o,id=id,name=t.name,profile=profile,started=now,fired={}}
+            if t.category=='players' then
+                local weapon=o:GetAttribute('Weapon')
+                if type(weapon)=='string' then v.weapon=weapon end
+            end
             local step=Response.step(id)
             if step then
                 local prev=previousSwing[o]
@@ -4049,10 +4106,21 @@ function Tools.new(api)
             and not me:GetAttribute('InMenu') and not ch:GetAttribute('busy') and not ch:GetAttribute('Held')
             and not ch:GetAttribute('Grabbed') and not ch:GetAttribute('KnockedDown')
     end
+    local function weaponPolicy(v)
+        return playerTargets[v.o] and s:get('weaponGuard') and game.GameId==10771959469
+            and game.PlaceId==92364864530407 and game.PlaceVersion==1328 and s:get('assetTimings')
+            and not s:get('hitTimes')[v.id] and Response.route(v.id,v.charged) or nil
+    end
     local function watchAction(kind,v,index,track,now,left,distance,guard)
         v.tried=index
         local reserve=guard and (left>=180 and 75 or 35) or 0
-        pending={kind=kind,v=v,index=index,track=track,at=now,reserve=reserve,deadline=now+.105,guard=guard,adjust=0}
+        local waitTime=.105
+        if kind=='counter' and v.response=='Counter' then
+            -- PvP windup +110..117 ms, Playful Cloud M3 +154 ms.
+            waitTime=v.id=='100221521555535' and .16 or .12
+            if guard then reserve=v.id=='100221521555535' and 25 or 35 end
+        end
+        pending={kind=kind,v=v,index=index,track=track,at=now,reserve=reserve,deadline=now+waitTime,guard=guard,adjust=0}
         if playerTargets[v.o] and s:get('pvpLatency') then pending.adjust=pv.ms end
         self.recorder:decision(v,index,kind,left,distance)
     end
@@ -4097,7 +4165,7 @@ function Tools.new(api)
         return result=='confirmed' and not urgent
     end
     local function underPressure(now,v,left)
-        if not v or not capable or not s:get('autoParry') or not s:get('chainGuard') or not combat:isSwing(v.id) then return false end
+        if not v or not capable or not s:get('autoParry') or s:get('parryMode')~='Новая' or not s:get('chainGuard') or not combat:isSwing(v.id) then return false end
         -- Keep a chosen response stable through this swing if the grace window
         -- expires between the optional action and the F lead (capture 443.878).
         if v.guardUntil and now<=v.guardUntil then return true end
@@ -4111,7 +4179,14 @@ function Tools.new(api)
         if not root or not ownHum or ownHum.Health<=0 or ownHum.Parent~=me.Character then
             resetDefense();alert.Visible=false;return
         end
-        if down and (now>=releaseAt or not ready()) then release() end
+        if down and (now>=releaseAt or not ready()) then release()
+        elseif down and heldBy and heldBy.extended then
+            local owner=target(heldBy.o)
+            if not heldBy.track.IsPlaying or active[heldBy.track]~=heldBy or not owner or not heldBy.o.Parent
+                or (owner.humanoid and owner.humanoid.Health<=0) or self:inParty(owner.player) or not s:get('fightPlayers') then
+                release()
+            end
+        end
         local best,attacker,unknown,pressTime,pressActor,pressIndex,signalTime,signalActor
         for track,v in pairs(active) do
             if not track.IsPlaying or track.Looped or not v.o.Parent or not target(v.o) then
@@ -4124,6 +4199,8 @@ function Tools.new(api)
                 local model=not impacts and s:get('assetTimings') and ProjectileTimings[v.id]
                 local radius=s:get('fightRange')
                 local limit=model and math.max(radius,model.max) or radius
+                -- 1798134398 tracks 1730/2045: hit before crossing the normal 18-stud radius.
+                if v.id=='91054245077721' and weaponPolicy(v) then limit=s:get('rushRange') end
                 local batto=impacts and v.id=='127944602337005' and (impacts==Response.delayed[v.id] or impacts==Response.ogiBatto)
                 local uproot=impacts and v.id=='98637520413602' and impacts==AttackWarnings[v.id]
                 if uproot then limit=math.max(limit,28) end -- release at 25.365 and 27.748 studs
@@ -4148,7 +4225,8 @@ function Tools.new(api)
                     end
                 end
                 if impacts and reason=='facing' and game.PlaceVersion==1328
-                    and Response.wideHit(v,d,dot,s:get('chainGuard') and s:get('autoParry'),s:get('ogiDefense')) then
+                    and (Response.wideHit(v,d,dot,s:get('parryMode')=='Новая' and s:get('chainGuard') and s:get('autoParry'),s:get('ogiDefense'))
+                        or (weaponPolicy(v) and Response.pvpAngle(v.id,d,dot,v.charged))) then
                     distance,reason=d,nil
                     if s:get('recordAttacks') then self.recorder:decision(v,1,'wide_hit',Tools.remaining(track,impacts[1]),d,dot) end
                 end
@@ -4230,6 +4308,8 @@ function Tools.new(api)
         local key=pressActor.id
         local strong=critical[key]
         local held=pressActor.charged
+        local route=weaponPolicy(pressActor)
+        pressActor.response=route
         local beforeFreeze=s:get('checkCharge') and Response.freeze[key] and not held
             and pressTrack.TimePosition*1000<Response.freeze[key]
         if beforeFreeze and not s:get('hitTimes')[key] then return end
@@ -4241,13 +4321,15 @@ function Tools.new(api)
         end
         if manualQ then return end
         local guard=s:get('reserveParry') and s:get('autoParry') and capable
-        local optional=not pressure and free and pressActor.tried~=pressIndex
+        local prefer=route and capable and s:get('autoParry')
+        local optional=not pressure and free and pressActor.tried~=pressIndex and not (prefer and route=='F')
         if optional and guard and pressTime<=350 and (s:get('autoDodge') or s:get('autoCounter')) and combat:windingUp() then
             optional=false
             if pressTime<=180 then self.recorder:decision(pressActor,pressIndex,'own_windup',pressTime,pressDistance) end
         end
         local dodgeLead=s:get('dodgeLead')
-        if optional and (melee[key] or burstSkills[key] or key=='76378206596976' or Response.kukuru[key])
+        if optional and not (prefer and route=='Counter')
+            and (melee[key] or burstSkills[key] or key=='76378206596976' or Response.kukuru[key] or route=='Q')
             and canDodge(now,pressDistance,pressActor) and Response.budget(pressTime,dodgeLead,guard,now<limitedUntil.dodge) then
             if pressTime>dodgeLead then return end
             local ok,result=pcall(sendDown,0x51)
@@ -4260,10 +4342,11 @@ function Tools.new(api)
             lastDash=now
             self.recorder:decision(pressActor,pressIndex,'dodge_failed',pressTime,pressDistance)
         end
-        if optional and s:get('autoCounter') and melee[key] and pressDistance<=s:get('counterRange')
+        if optional and not (prefer and route=='Q') and s:get('autoCounter') and melee[key] and pressDistance<=s:get('counterRange')
             and api.assist and (not held or s:get('heldCounter')) then
             local lead=s:get(strong and 'heavyCounterLead' or 'counterLead')
-            if Response.budget(pressTime,lead,guard,now<limitedUntil.counter) then
+            local enough=not (guard and route=='Counter') or math.min(pressTime,lead)>=(key=='100221521555535' and 180 or 155)
+            if enough and Response.budget(pressTime,lead,guard,now<limitedUntil.counter) then
                 local result=api.assist:tryKick(pressTime,lead)
                 if result=='wait' then return end
                 if result then
@@ -4276,6 +4359,10 @@ function Tools.new(api)
             self.recorder:decision(pressActor,pressIndex,'reserve_f',pressTime,pressDistance)
         end
         local lead=s:get(strong and 'heavyLead' or 'leadMs')+8+(pressure and 0 or combat:early())+combat:lead(key)
+        if route and key=='91054245077721' then
+            -- Earliest near loss at 225 ms against the 333 ms RunAttack marker.
+            lead=math.max(lead,(333-225)/pressTrack.Speed+35)
+        end
         if pressTime<=math.max(8,lead) and s:get('autoParry') and capable then
             if down and held and pressActor==heldBy then
                 releaseAt=math.max(releaseAt,now+(pressRaw+80)/1000)
@@ -4304,7 +4391,13 @@ function Tools.new(api)
                     self.metrics.presses+=1; self.metrics.lastId=key; self.metrics.lastTime=pressTime
                     self.recorder:parry('press',key,pressTime,pressActor,pressIndex)
                     down=true;heldBy=pressActor;heldIndex=pressIndex;lastPress=now
-                    releaseAt=now+Tools.holdDuration(s:get('holdMs'),pressRaw,s:get('holdThroughHit'))/1000
+                    local duration=Tools.holdDuration(s:get('holdMs'),pressRaw,s:get('holdThroughHit'))
+                    if route and s:get('holdThroughHit') then
+                        local adjusted=Response.extendHold(key,pressTrack.TimePosition,pressTrack.Speed,duration)
+                        pressActor.extended=adjusted>duration
+                        duration=adjusted
+                    end
+                    releaseAt=now+duration/1000
                 else
                     self.recorder:decision(pressActor,pressIndex,'press_failed',pressTime,pressDistance)
                     capable=false;flash('Ошибка ввода F')
@@ -4321,7 +4414,11 @@ function Tools.new(api)
     end
     refresh()
     s:subscribe(function(k)
-        if k=='chainGuard' then
+        if k=='parryMode' or k=='weaponGuard' then
+            resetDefense()
+            for _,v in pairs(active) do v.response=nil end
+        end
+        if k=='chainGuard' or k=='parryMode' then
             combat.pressureAt=nil
             for _,v in pairs(active) do v.guardUntil=nil end
         end
@@ -5228,7 +5325,7 @@ function Transfer.mount(api,ui,page)
     end
     local queued=false
     local function refresh()
-        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.7.6 из GitHub.' or 'Автозапуск отключён.'
+        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.7.7 из GitHub.' or 'Автозапуск отключён.'
     end
     refresh()
     state:subscribe(function(k) if k=='autoTeleport' then refresh() end end)
@@ -5390,7 +5487,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.7.6'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.7.7'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
