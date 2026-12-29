@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.8.1 / standalone bundle
+-- Calamity Obsidian 1.8.2 / standalone bundle
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -658,7 +658,7 @@ function Window.new(state)
     end)
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.8.1',15)
+    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.8.2',15)
     title.Font=Enum.Font.SourceSansBold; title.TextColor3=c.line; title.Size=UDim2.fromOffset(268,38)
     local current=ui:label(bar,'',14)
     current.Position=UDim2.fromOffset(268,0); current.Size=UDim2.new(1,-368,1,0)
@@ -754,7 +754,7 @@ function Window.new(state)
         title.Size=UDim2.fromOffset(268,folio and 52 or 38)
         title.Font=folio and Enum.Font.Antique or signal and Enum.Font.Code or Enum.Font.SourceSansBold
         title.TextSize=folio and 25 or signal and 16 or 15
-        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.8.1'
+        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.8.2'
         title.TextColor3=c.line
         current.Size=UDim2.new(1,folio and -510 or -368,1,0)
         current.TextTruncate=Enum.TextTruncate.AtEnd
@@ -2698,7 +2698,7 @@ function Recorder.new(api,page,metrics)
     end)
     local help=ui:label(section,'Включи запись перед боем. После выключения отправь JSON для анализа. Запись не меняет тайминги автоматически.',12)
     help.TextWrapped=true;help.Size=UDim2.new(1,0,0,42)
-    local recordedSettings={'antiHR','smartPunish','kickGuard','multiDefense','feints','learnDefense','comboBreaker','disengage','retreatRange','bfCalibrate','bfTracker',
+    local recordedSettings={'autoHeal','autoRCT','healBelow','healUntil','rctEnergy','antiHR','smartPunish','kickGuard','multiDefense','feints','learnDefense','comboBreaker','disengage','retreatRange','bfCalibrate','bfTracker',
         'autoParry','autoCounter','autoDodge','autoBurst','parryFlash','autoBlackFlash','flashOffset','smartClick','clickMs','leadMs','heavyLead','counterLead','heavyCounterLead',
         'dodgeLead','dodgeHold','dodgeQuickFallback','dodgeCooldown','dodgeRange','dodgeHeavyOnly','dodgeBurst','reserveParry','parryMode','weaponGuard','rushRange','chainGuard','ogiDefense','hitTimes','earlyMs','pvpLatency','fightRange','counterRange','holdMs',
         'holdThroughHit','delayedCuts','checkCharge','heldCounter','adaptiveM1','interrupt','assetTimings','partyCheck','fightPlayers'}
@@ -2916,18 +2916,24 @@ function Recorder.new(api,page,metrics)
         end
         emit(session,event)
     end
+    function self:rct(reason,active,hp,energy,efficiency)
+        local session=self.session
+        if not session or not session.running or session.rctReason==reason then return end
+        session.rctReason=reason
+        emit(session,{type='rct',reason=reason,active=active,hpPct=rounded(hp),energyPct=rounded(energy),efficiency=rounded(efficiency)})
+    end
     function self:signal(kind,id)
         local session=self.session
         if session and session.running then emit(session,{type='local_defense',signal=kind,id=id}) end
     end
-    function self:decision(v,index,reason,left,distance,dot)
+    function self:decision(v,index,reason,left,distance,dot,elapsed)
         local session=self.session
         if not session or not session.running then return end
         v.decisions=v.decisions or {}
         local key=tostring(index)..':'..reason
         if v.decisions[key] then return end
         v.decisions[key]=true
-        identify(session,v,{type='defense_decision',id=v.id,index=index,reason=reason,remainingMs=rounded(left),distance=rounded(distance),dot=rounded(dot)})
+        identify(session,v,{type='defense_decision',id=v.id,index=index,reason=reason,remainingMs=rounded(left),distance=rounded(distance),dot=rounded(dot),elapsedMs=rounded(elapsed)})
     end
     function self:duelEvent(action,key,detail)
         local session=self.session
@@ -3563,6 +3569,14 @@ local reactions={
     ['79550318979253']='Counter',['95544096191559']='F',['115384582499378']='F',['139313562097224']='F',
     ['122677797309770']='Counter',
 }
+-- Only these six policy IDs have matching contact markers in build 1347, capture 1798574739.
+local verified1347={
+    ['88092119912221']=true,['97159266591450']=true,['129219825970806']=true,
+    ['85365041191524']=true,['111715596474174']=true,['72773342431545']=true,
+}
+function Response.supportsPolicy(version,id)
+    return version==1328 or (version==1347 and verified1347[id]==true)
+end
 function Response.route(id,charged)
     local choice=reactions[id]
     if charged and choice=='Counter' and (id=='88092119912221' or id=='100221521555535') then return 'F' end
@@ -3603,6 +3617,19 @@ function Response.advance(v,pos,speed,impact,now)
     v.failedQ=nil
     v.decisions=nil
     return true
+end
+function Response.kickWindow(id,route,left,guard,version)
+    local reserve=guard and (left>=180 and 75 or 35) or 0
+    if version==1347 then
+        -- 1798574739: windups at +106/+124 ms led to kicks. The +206 ms
+        -- windup came after the predicted contact. Keep a fallback for F.
+        if guard and left>=180 then reserve=55 end
+        return .135,reserve
+    end
+    if route=='Counter' then
+        return id=='100221521555535' and .16 or .12,guard and (id=='100221521555535' and 25 or 35) or 0
+    end
+    return .105,reserve
 end
 function Response.ack(action,stamp,now,left)
     if stamp and stamp>=action.at then return 'confirmed' end
@@ -4840,6 +4867,10 @@ function Tools.new(api)
     end)
     local combat=Combat.new(api,ui,ready,release,function() return down end,flash,ring)
     self.combat=combat
+    function self:defending(now)
+        return down or dashDown or pending~=nil or now<burstLock or now<lockUntil or now<duel.untilKick
+            or (duel.nextHit and duel.nextHit>=now and duel.nextHit-now<=.2)
+    end
     function ring.targetValid(o)
         if dashDown or pending or down or os.clock()<burstLock then return false end
         if not o then return true end
@@ -4902,7 +4933,7 @@ function Tools.new(api)
     end
     local function weaponPolicy(v)
         return playerTargets[v.o] and s:get('weaponGuard') and game.GameId==10771959469
-            and game.PlaceId==92364864530407 and game.PlaceVersion==1328 and s:get('assetTimings')
+            and game.PlaceId==92364864530407 and Response.supportsPolicy(game.PlaceVersion,v.id) and s:get('assetTimings')
             and not s:get('hitTimes')[v.id] and Response.route(v.id,v.charged) or nil
     end
     local function watchAction(kind,v,index,track,now,left,distance,guard)
@@ -4911,10 +4942,8 @@ function Tools.new(api)
         duel:attempt(v,index,kind=='counter' and 'Counter' or 'Q',now,left)
         local reserve=guard and (left>=180 and 75 or 35) or 0
         local waitTime=.105
-        if kind=='counter' and v.response=='Counter' then
-            -- PvP windup +110..117 ms, Playful Cloud M3 +154 ms.
-            waitTime=v.id=='100221521555535' and .16 or .12
-            if guard then reserve=v.id=='100221521555535' and 25 or 35 end
+        if kind=='counter' then
+            waitTime,reserve=Response.kickWindow(v.id,v.response,left,guard,game.PlaceVersion)
         end
         pending={kind=kind,v=v,index=index,track=track,at=now,reserve=reserve,deadline=now+waitTime,guard=guard,adjust=0}
         if playerTargets[v.o] and s:get('pvpLatency') then pending.adjust=pv.ms end
@@ -4935,6 +4964,9 @@ function Tools.new(api)
         local stamp=combat.dashAt
         if kind=='counter' then stamp=combat.kickAt end
         local result=Response.ack(a,stamp,now,left or 0)
+        if kind=='counter' and result=='waiting' and combat.stunTrack and combat.stunTrack.IsPlaying then
+            result='interrupted'
+        end
         if kind=='dodge' and result=='waiting' and a.guard and s:get('autoParry') and s:get('reserveParry') then
             if combat.stunTrack and combat.stunTrack.IsPlaying then
                 result='interrupted'
@@ -4966,7 +4998,7 @@ function Tools.new(api)
                 if misses[kind]>=2 then misses[kind]=0;limitedUntil[kind]=now+6 end
             end
         end
-        self.recorder:decision(v,a.index,kind..'_'..result,left)
+        self.recorder:decision(v,a.index,kind..'_'..result,left,nil,nil,((result=='confirmed' and stamp or now)-a.at)*1000)
         return result=='confirmed' and not urgent
     end
     local function underPressure(now,v,left)
@@ -5091,8 +5123,7 @@ function Tools.new(api)
                         self.recorder:decision(v,1,'resumed',Tools.remaining(track,impacts[1]),d or distance)
                     end
                 end
-                if impacts and reason=='facing' and game.PlaceVersion==1328
-                    and (Response.wideHit(v,d,dot,s:get('parryMode')=='Новая' and s:get('chainGuard') and s:get('autoParry'),s:get('ogiDefense'))
+                if impacts and reason=='facing' and ((game.PlaceVersion==1328 and Response.wideHit(v,d,dot,s:get('parryMode')=='Новая' and s:get('chainGuard') and s:get('autoParry'),s:get('ogiDefense')))
                         or (weaponPolicy(v) and Response.pvpAngle(v.id,d,dot,v.charged))) then
                     distance,reason=d,nil
                     if s:get('recordAttacks') then self.recorder:decision(v,1,'wide_hit',Tools.remaining(track,impacts[1]),d,dot) end
@@ -5220,18 +5251,27 @@ function Tools.new(api)
             qPulse=nil
             self.recorder:decision(pressActor,pressIndex,'dodge_failed',pressTime,pressDistance)
         end
-        if optional and not (prefer and route=='Q') and s:get('autoCounter') and melee[key] and pressDistance<=s:get('counterRange')
-            and api.assist and combat:canKick(now) and (not held or s:get('heldCounter')) then
+        if optional and not (prefer and route=='Q') and s:get('autoCounter') and melee[key]
+            and api.assist and (not held or s:get('heldCounter')) then
             local lead=s:get(strong and 'heavyCounterLead' or 'counterLead')
-            local enough=not (guard and route=='Counter') or math.min(pressTime,lead)>=(key=='100221521555535' and 180 or 155)
-            if enough and Response.budget(pressTime,lead,guard,now<limitedUntil.counter) then
-                local result=api.assist:tryKick(pressTime,lead)
+            local enough=game.PlaceVersion==1347 or not (guard and route=='Counter') or math.min(pressTime,lead)>=(key=='100221521555535' and 180 or 155)
+            local skip=pressDistance>s:get('counterRange') and 'range'
+                or (combat.stunTrack and combat.stunTrack.IsPlaying) and 'stun'
+                or (combat.kickAt and now-combat.kickAt<.35) and 'in_progress'
+                or not combat:canKick(now) and 'conflict'
+                or not (enough and Response.budget(pressTime,lead,guard,now<limitedUntil.counter)) and 'reserve'
+            if not skip then
+                local result,why=api.assist:tryKick(pressTime,lead)
+                skip=why
                 if result=='wait' then return end
                 if result then
                     combat:interruptCharge('counter')
                     watchAction('counter',pressActor,pressIndex,pressTrack,now,pressTime,pressDistance,guard)
                     return
                 end
+            end
+            if skip and pressTime<=lead and s:get('recordAttacks') then
+                self.recorder:decision(pressActor,pressIndex,'kick_skip_'..skip,pressTime,pressDistance)
             end
         end
         if optional and guard and pressTime<130 and s:get('recordAttacks') and (s:get('autoDodge') or s:get('autoCounter')) then
@@ -5273,7 +5313,7 @@ function Tools.new(api)
                     self.recorder:parry('press',key,pressTime,pressActor,pressIndex)
                     down=true;heldBy=pressActor;heldIndex=pressIndex;lastPress=now
                     local duration=Tools.holdDuration(s:get('holdMs'),pressRaw,s:get('holdThroughHit'))
-                    if route and s:get('holdThroughHit') then
+                    if route and game.PlaceVersion~=1347 and s:get('holdThroughHit') then
                         local adjusted=Response.extendHold(key,pressTrack.TimePosition,pressTrack.Speed,duration)
                         pressActor.extended=adjusted>duration
                         duration=adjusted
@@ -6080,7 +6120,7 @@ local Assist={}
 function Assist.healthWanted(active,hp,energy,efficiency,low,high,reserve)
     if energy<=reserve then return false end
     if active then return hp<math.max(low+1,high) end
-    return hp<=low and efficiency>0
+    return hp<=low and (efficiency==nil or efficiency>0)
 end
 function Assist.new(api)
     local s,ctx,ui=api.state,api.window,api.window.ui
@@ -6094,7 +6134,24 @@ function Assist.new(api)
         local o=parent and parent:FindFirstChild(name); if not o then return end
         local ok,m=pcall(require,o); if ok then return m end
     end
-    local entity=rs:FindFirstChild('Entity'); local replicator=loadModule(entity and entity:FindFirstChild('Replicators'),'EntityReplicator')
+    local replicator,replicatorSource,nextResolve,resolving=nil,nil,0,false
+    local function resolveCooldowns()
+        if resolving or os.clock()<nextResolve then return end
+        nextResolve=os.clock()+1
+        local entity=rs:FindFirstChild('Entity')
+        local parent=entity and entity:FindFirstChild('Replicators')
+        if not parent then return end
+        resolving=true
+        task.spawn(function()
+            local source=parent:FindFirstChild('EntityReplicator')
+            local module=source and loadModule(parent,'EntityReplicator')
+            if self.alive and source and source.Parent==parent then
+                replicator,replicatorSource=module,source
+            end
+            resolving=false
+        end)
+    end
+    resolveCooldowns()
     local items=loadModule(titan,'Items'); local buffs=loadModule(titan,'GearBuffs')
     local craft=loadModule(titan,'Crafting')
     local function status(msg) self.status=msg; self.statusAt=os.clock() end
@@ -6110,7 +6167,7 @@ function Assist.new(api)
     ui:toggle(heal,'Автолечение','autoHeal'); ui:hotkey(heal,'Клавиша автолечения','bind_autoHeal')
     ui:slider(heal,'Лечить ниже HP %','healBelow',5,95,5); ui:slider(heal,'Лечить до HP %','healUntil',10,100,5)
     ui:toggle(heal,'Reversed Cursed Technique','autoRCT'); ui:slider(heal,'Остаток энергии %','rctEnergy',0,90,5)
-    local info=ui:label(heal,'',12); info.TextWrapped=true; info.Size=UDim2.new(1,0,0,44)
+    local info=ui:label(heal,'RCT · жду данные персонажа',12); info.TextWrapped=true; info.Size=UDim2.new(1,0,0,44)
     local gear=ui:section(p,'ЭКИПИРОВКА')
     ui:toggle(gear,'Подбирать лучшую экипировку','bestGear'); ui:dropdown(gear,'Основная характеристика','gearStat',{'Strength','Defense','Agility','Intelligence','Output','Barrier','Reserves'})
     local inv=ui:section(p,'БАНК')
@@ -6127,9 +6184,14 @@ function Assist.new(api)
     self.food=import('AutoEat').new(api,allowed)
     local function character() local ch=me.Character; local h=ch and ch:FindFirstChildOfClass('Humanoid'); if h and h.Health>0 then return ch,h end end
     local function cooling(name)
-        local e=replicator and replicator.Entity
-        if not e then return nil end
-        local ok,v=pcall(function() return e[name] end); if ok then return v~=nil end
+        if not replicator or not replicatorSource or not replicatorSource:IsDescendantOf(rs) then
+            resolveCooldowns()
+            return nil
+        end
+        local ok,v=pcall(function() return replicator.Entity[name] end)
+        if ok then return v~=nil and v~=false end
+        resolveCooldowns()
+        return nil
     end
     local function findTool(name)
         local ch=me.Character; local bp=me:FindFirstChildOfClass('Backpack')
@@ -6143,7 +6205,7 @@ function Assist.new(api)
         return tool,known
     end
     local staging=false; local lastStage={}
-    local function stageSkill(name,expires)
+    local function stageSkill(name)
         local _,known=self:inspectSkill(name); if staging or not known or not allowed() or os.clock()-(lastStage[name] or -100)<3 then return false end
         local remote=remotes and remotes:FindFirstChild('SetHotbar'); if not remote or not remote:IsA('RemoteFunction') then return false end
         local http=game:GetService('HttpService'); local attr='Hotbar2'; local barIndex=2
@@ -6165,23 +6227,27 @@ function Assist.new(api)
             if success and result==true then
                 local limit=os.clock()+1.5
                 repeat task.wait(.03) until findTool(name) or os.clock()>=limit or not self.alive
-                local valid=name~='Counter Kick' -- Only the scheduler may cast a staged counter.
-                if self.alive and sameBar() then if valid and (not expires or os.clock()<expires) then self:skill(name) end; task.wait(.65) end
+                -- Only the live scheduler may cast. HP, energy or the target can
+                -- change during the asynchronous hotbar update.
+                if self.alive and sameBar() then task.wait(.65) end
                 if sameBar() then local restored,accepted=pcall(remote.InvokeServer,remote,original,barIndex==2 and 2 or nil); if not restored or accepted~=true then status('Не удалось восстановить хотбар · проверь вручную') end end
             end
             staging=false
         end)
         return false -- Never count asynchronous slot assignment as a successful cast.
     end
-    function self:skill(name,expires)
-        local ch,h=character(); if not allowed() or not h then return false end
-        local tool=findTool(name); if not tool then return stageSkill(name,expires) end
-        local cd=cooling(name:gsub(' and ','And'):gsub('%s','')..'Cooldown')
-        if (cd~=false and not (name=='Reversed Cursed Technique' and ch:GetAttribute('ReversedCursed')==true)) or ch:GetAttribute('busy') or os.clock()-(self.lastSkill[name] or -100)<.8 then return false end
-        -- Native HUD equips a skill Tool, regardless of assigned hotbar slot.
+    local function useSkill(ch,h,tool,name)
+        if not allowed() or me.Character~=ch or h.Health<=0 or ch:GetAttribute('busy') then return false,'busy' end
+        local equipped=tool.Parent==ch
+        if equipped and name=='Counter Kick' then return false,'equipped' end
+        if not tool.Parent or (not equipped and tool.Parent~=me:FindFirstChildOfClass('Backpack')) then return false,'missing_tool' end
         self.lastSkill[name]=os.clock()
-        local ok=pcall(function() if tool.Parent==ch then h:UnequipTools() else h:EquipTool(tool) end end)
-        if ok then self.stats.skills+=1 end; return ok
+        local ok=pcall(function()
+            if equipped then h:UnequipTools() else h:EquipTool(tool) end
+        end)
+        if not ok or (tool.Parent==ch)==equipped then return false,'equip_failed' end
+        self.stats.skills+=1
+        return true
     end
     local function tap(vk,key,duration)
         if not allowed() or type(keypress)~='function' or type(keyrelease)~='function' or input:IsKeyDown(key) or self.held[vk] then return false end
@@ -6212,15 +6278,21 @@ function Assist.new(api)
     local nextKickStage=0
     function self:tryKick(left,lead)
         local ch,h=character()
-        if not h or not allowed() or ch:GetAttribute('busy') or cooling('CounterKickCooldown')~=false or os.clock()-(self.lastSkill['Counter Kick'] or -100)<.8 then return false end
+        if not h or not allowed() then return false,'unavailable' end
+        if ch:GetAttribute('busy') then return false,'busy' end
+        if ch:GetAttribute('Held') or ch:GetAttribute('Grabbed') or ch:GetAttribute('KnockedDown') then return false,'restrained' end
+        if self.rctPending and self.rctPending.ch==ch and os.clock()-(self.lastSkill['Reversed Cursed Technique'] or -100)<.2 then return false,'rct_pending' end
+        if os.clock()-(self.lastSkill['Counter Kick'] or -100)<.8 then return false,'retry_delay' end
+        local cd=cooling('CounterKickCooldown')
+        if cd~=false then return false,cd and 'cooldown' or 'unknown_cooldown' end
         local tool=findTool('Counter Kick')
         if not tool then
             if os.clock()>=nextKickStage then nextKickStage=os.clock()+.4; stageSkill('Counter Kick') end
-            return false
+            return false,'missing_tool'
         end
-        if tool.Parent==ch then return false end
+        if tool.Parent==ch then return false,'equipped' end
         if left>lead then return 'wait' end
-        return self:skill('Counter Kick') and tool.Parent==ch
+        return useSkill(ch,h,tool,'Counter Kick')
     end
     local chantSerial=0
     for _,spec in ipairs({{'ClashChant','autoClash'},{'VeilChant','autoVeilChant'}}) do
@@ -6277,17 +6349,99 @@ function Assist.new(api)
     ctx:connect(players.PlayerAdded,inspectStaff); ctx:connect(players.PlayerRemoving,function(p) self.staffSeen[p.UserId]=nil end)
     s:subscribe(function(k) if k=='staffNotify' and s:get(k) then table.clear(self.staffSeen); for _,p in ipairs(players:GetPlayers()) do inspectStaff(p) end end end)
     if s:get('staffNotify') then for _,p in ipairs(players:GetPlayers()) do inspectStaff(p) end end
+    local rctName='Reversed Cursed Technique'
+    local rctLabels={
+        off='выключено автолечение',disabled='выключена техника',ready='ожидание порога HP',
+        energy='достигнут резерв энергии',no_energy='нет данных об энергии',efficiency='эффективность равна нулю',
+        active='лечение активно',started='запуск подтверждён',stopped='остановка подтверждена',
+        busy='персонаж занят',defense='сначала защита',cooldown='перезарядка',unknown_cooldown='ожидание данных о перезарядке',
+        missing_tool='ожидание навыка на панели',start_request='ожидание запуска',stop_request='ожидание остановки',
+        timeout='нет подтверждения, повторная проверка',equip_failed='не удалось переключить навык',
+        retry='ожидание повторной попытки',restrained='персонаж обездвижен',invalid_hp='нет данных о здоровье',
+        reset_tool='снят оставшийся в руке навык',waiting='ожидание персонажа',
+    }
+    local function number(value)
+        local v=tonumber(value)
+        if v and v==v and math.abs(v)<math.huge then return v end
+    end
+    local rctCharacter,lastStageCheck,retryAt,failures=nil,nil,0,0
+    local function updateRCT(ch,h,now)
+        if ch~=rctCharacter then
+            rctCharacter=ch;self.rctPending=nil;self.lastSkill[rctName]=nil;lastStageCheck=nil;retryAt=0;failures=0
+        end
+        local active=ch and ch:GetAttribute('ReversedCursed')==true or false
+        local hp=h and number(h.MaxHealth) and h.MaxHealth>0 and number(h.Health) and h.Health/h.MaxHealth*100 or nil
+        local maxEnergy=number(me:GetAttribute('MaxCursedEnergy'))
+        local current=number(me:GetAttribute('CursedEnergy'))
+        local energy=maxEnergy and maxEnergy>0 and current and current/maxEnergy*100 or nil
+        local efficiency=number(me:GetAttribute('RCTEfficiency'))
+        local function report(reason)
+            if self.rctReason~=reason then
+                self.rctReason=reason
+                info.Text='RCT · '..rctLabels[reason]
+            end
+            local recorder=api.tools and api.tools.recorder
+            if recorder then recorder:rct(reason,active,hp,energy,efficiency) end
+        end
+        if not s:get('autoHeal') then self.rctPending=nil;return report('off') end
+        if not s:get('autoRCT') then self.rctPending=nil;return report('disabled') end
+        if not ch then return report('waiting') end
+        if not hp then return report('invalid_hp') end
+        local pending=self.rctPending
+        if pending then
+            if pending.wanted==active then
+                self.rctPending=nil
+                self.lastSkill[rctName]=nil;retryAt=0;failures=0
+                report(active and 'started' or 'stopped')
+            elseif now<pending.untilTime then
+                return report(pending.wanted and 'start_request' or 'stop_request')
+            else
+                self.rctPending=nil
+                failures=math.min(failures+1,4)
+                retryAt=now+(failures-1)*.8
+                report('timeout')
+            end
+        end
+        local low,high,reserve=s:get('healBelow'),s:get('healUntil'),s:get('rctEnergy')
+        if not energy and not (active and hp>=math.max(low+1,high)) then return report('no_energy') end
+        local wanted=Assist.healthWanted(active,hp,energy or 0,efficiency,low,high,reserve)
+        if wanted==active then
+            retryAt=0;failures=0
+            if active then return report('active') end
+            if hp>low then return report('ready') end
+            if energy<=reserve then return report('energy') end
+            return report('efficiency')
+        end
+        if not allowed() then return end
+        if ch:GetAttribute('busy') then return report('busy') end
+        if ch:GetAttribute('Held') or ch:GetAttribute('Grabbed') or ch:GetAttribute('KnockedDown') then return report('restrained') end
+        if api.tools and api.tools:defending(now) then return report('defense') end
+        if now<retryAt or now-(self.lastSkill[rctName] or -100)<.8 then return report('retry') end
+        if wanted then
+            local cd=cooling('ReversedCursedTechniqueCooldown')
+            if cd~=false then return report(cd and 'cooldown' or 'unknown_cooldown') end
+        end
+        -- A missing efficiency attribute is inconclusive. Still require an
+        -- actual TitanSkill tool or a learned, unlocked skill for staging.
+        local tool=findTool(rctName)
+        if not tool then
+            if not lastStageCheck or now-lastStageCheck>=1 then lastStageCheck=now;stageSkill(rctName) end
+            return report('missing_tool')
+        end
+        local equipped=tool.Parent==ch
+        local sent,reason=useSkill(ch,h,tool,rctName)
+        if not sent then return report(reason) end
+        if equipped and wanted then return report('reset_tool') end
+        self.rctPending={ch=ch,wanted=wanted,untilTime=now+.8}
+        report(wanted and 'start_request' or 'stop_request')
+    end
     local lastPoll,lastInventory=0,0
     ctx:connect(run.Heartbeat,function()
         if not self.alive then return end; local now=os.clock(); if now-lastPoll<.2 then return end; lastPoll=now
-        info.Text=self.status; invInfo.Text=self.status
-        local ch,h=character(); if not ch then return end
-        local rct=ch:GetAttribute('ReversedCursed')==true
-        local maxEnergy=me:GetAttribute('MaxCursedEnergy'); local energy=me:GetAttribute('CursedEnergy'); local hp=h.MaxHealth>0 and h.Health/h.MaxHealth*100 or 100
-        if allowed() and s:get('autoHeal') and s:get('autoRCT') and type(maxEnergy)=='number' and maxEnergy>0 and type(energy)=='number' then
-            local wanted=Assist.healthWanted(rct,hp,energy/maxEnergy*100,tonumber(me:GetAttribute('RCTEfficiency')) or 0,s:get('healBelow'),s:get('healUntil'),s:get('rctEnergy'))
-            if wanted~=rct then self:skill('Reversed Cursed Technique') end
-        end
+        invInfo.Text=self.status
+        local ch,h=character()
+        updateRCT(ch,h,now)
+        if not ch then return end
         if now-lastInventory<1.5 or busy then return end; lastInventory=now
         if not supported or not allowed() then return end
         local bag=counts()
@@ -6418,7 +6572,7 @@ function Transfer.mount(api,ui,page)
     end
     local queued=false
     local function refresh()
-        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.8.1 из GitHub.' or 'Автозапуск отключён.'
+        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.8.2 из GitHub.' or 'Автозапуск отключён.'
     end
     refresh()
     state:subscribe(function(k) if k=='autoTeleport' then refresh() end end)
@@ -6580,7 +6734,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.8.1'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.8.2'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
