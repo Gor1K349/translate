@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.8.2 / standalone bundle
+-- Calamity Obsidian 1.8.3 / standalone bundle
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -33,7 +33,7 @@ State.defaults = {
     lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
     attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,partyCheck=true,fightPlayers=false,fightRange=18,
     pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,parryFlash=false,bind_parryFlash='—',clickMs=35,damageCounter=false,damageRange=350,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
-    parryMode='Старая',weaponGuard=true,rushRange=21,chainGuard=true,ogiDefense=true,reserveParry=true,dodgeBurst=false,autoDodge=false,bind_autoDodge='—',dodgeLead=145,dodgeHold=43,dodgeQuickFallback=true,dodgeCooldown=3500,dodgeRange=12,dodgeHeavyOnly=false,
+    parryMode='Старая',weaponGuard=true,rushRange=21,chainGuard=true,ogiDefense=true,reserveParry=true,dodgeBurst=false,autoDodge=false,bind_autoDodge='—',dodgeLead=145,dodgeHold=43,dodgeQuickFallback=true,dodgeCooldown=3500,dodgeRange=12,dodgeHeavyOnly=false,dodgeFallbackOnly=false,
     uprootDefense=false,checkCharge=true,heavyLead=110,heavyCounterLead=190,heldCounter=true,delayedCuts=true,
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     autoBlackFlash=false,bind_autoBlackFlash='—',flashOffset=0,autoDefend=false,defenseMode='Parry',defenseFallback='Block',defenseCritical='Parry',dodgeDirection='Back',
@@ -658,7 +658,7 @@ function Window.new(state)
     end)
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.8.2',15)
+    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.8.3',15)
     title.Font=Enum.Font.SourceSansBold; title.TextColor3=c.line; title.Size=UDim2.fromOffset(268,38)
     local current=ui:label(bar,'',14)
     current.Position=UDim2.fromOffset(268,0); current.Size=UDim2.new(1,-368,1,0)
@@ -754,7 +754,7 @@ function Window.new(state)
         title.Size=UDim2.fromOffset(268,folio and 52 or 38)
         title.Font=folio and Enum.Font.Antique or signal and Enum.Font.Code or Enum.Font.SourceSansBold
         title.TextSize=folio and 25 or signal and 16 or 15
-        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.8.2'
+        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.8.3'
         title.TextColor3=c.line
         current.Size=UDim2.new(1,folio and -510 or -368,1,0)
         current.TextTruncate=Enum.TextTruncate.AtEnd
@@ -2700,7 +2700,7 @@ function Recorder.new(api,page,metrics)
     help.TextWrapped=true;help.Size=UDim2.new(1,0,0,42)
     local recordedSettings={'autoHeal','autoRCT','healBelow','healUntil','rctEnergy','antiHR','smartPunish','kickGuard','multiDefense','feints','learnDefense','comboBreaker','disengage','retreatRange','bfCalibrate','bfTracker',
         'autoParry','autoCounter','autoDodge','autoBurst','parryFlash','autoBlackFlash','flashOffset','smartClick','clickMs','leadMs','heavyLead','counterLead','heavyCounterLead',
-        'dodgeLead','dodgeHold','dodgeQuickFallback','dodgeCooldown','dodgeRange','dodgeHeavyOnly','dodgeBurst','reserveParry','parryMode','weaponGuard','rushRange','chainGuard','ogiDefense','hitTimes','earlyMs','pvpLatency','fightRange','counterRange','holdMs',
+        'dodgeLead','dodgeHold','dodgeQuickFallback','dodgeCooldown','dodgeRange','dodgeHeavyOnly','dodgeFallbackOnly','dodgeBurst','reserveParry','parryMode','weaponGuard','rushRange','chainGuard','ogiDefense','hitTimes','earlyMs','pvpLatency','fightRange','counterRange','holdMs',
         'holdThroughHit','delayedCuts','checkCharge','heldCounter','adaptiveM1','interrupt','assetTimings','partyCheck','fightPlayers'}
     local function emit(s,event)
         if not s.running then return end
@@ -3668,7 +3668,7 @@ local function stats()
     return {parry=0,block=0,stun=0,hit=0,counter=0,dash=0,quick=0,heavy=0,charge=0,feint=0,burst=0}
 end
 function Duel.new(s)
-    return setmetatable({s=s,totals=stats(),enemies=weak(),scores={},count=0,streak=0,failed=0,
+    return setmetatable({s=s,totals=stats(),enemies=weak(),blockMisses=weak(),scores={},count=0,streak=0,failed=0,
         good=0,samples={},history={},untilKick=0,comboUntil=0,retreatUntil=0,chain=0,stunAt=-10,
         lastAnim=-10,lastSound=-10,lastPair=-10,lastKick=-10,recall=0},Duel)
 end
@@ -3761,22 +3761,63 @@ function Duel:sample(id,key,value)
     self:record('outcome',id,key..' '..value)
 end
 function Duel:attempt(v,index,key,now,left)
-    if not self.s:get('learnDefense') or not v.player or self.s:get('hitTimes')[v.id] then return end
+    local learn=self.s:get('learnDefense') and v.player
+    local fallback=self.s:get('dodgeFallbackOnly')
+    if not (learn or fallback) or self.s:get('hitTimes')[v.id] then return end
     self:finish(now)
-    self.trial={v=v,index=index,id=v.id,key=key,due=now+left/1000}
+    local a={v=v,index=index,id=v.id,charged=v.charged,key=key,due=now+left/1000,learn=learn}
+    if fallback and key=='Q' then self:blockResult(a,false) end
+    self.trial=(learn or key=='F') and a or nil
 end
 function Duel:finish(now)
     local a=self.trial
     if a and now>a.due+.18 then
-        if a.started then self:sample(a.id,a.key,1) end
+        if a.learn and a.started then self:sample(a.id,a.key,1) end
         self.trial=nil
     end
 end
 function Duel:miss(v,index)
     local a=self.trial
-    if a and a.v==v and a.index==index then self:sample(a.id,a.key,0);self.trial=nil end
+    if not a or a.v~=v or a.index~=index then return end
+    if a.key=='F' then self:blockResult(a,true) end
+    if a.learn then self:sample(a.id,a.key,0) end
+    self.trial=nil
+end
+-- Separate normal and held contacts. A stun is evidence of a failed
+-- defense, not an engine signal that the attack is unblockable.
+local function contactSlot(index,charged)
+    return charged and -index or index
+end
+function Duel:blockResult(a,miss)
+    local enemy=a.v.o
+    if not enemy or not self.s:get('dodgeFallbackOnly') then return end
+    local row=self.blockMisses[enemy]
+    if not row then
+        if not miss then return end
+        row={};self.blockMisses[enemy]=row
+    end
+    local hits=row[a.id]
+    if not hits then
+        if not miss then return end
+        hits={};row[a.id]=hits
+    end
+    local slot=contactSlot(a.index,a.charged)
+    hits[slot]=miss and math.min(2,(hits[slot] or 0)+1) or nil
 end
 function Duel:select(v,index,route,swing,heavy)
+    local choice=self:policy(v,index,route,swing,heavy)
+    local s=self.s
+    if not s:get('dodgeFallbackOnly') or not s:get('autoParry') then return choice end
+    if self:multi(v) and index>1 then return 'F' end
+    local row=self.blockMisses[v.o]
+    local hits=row and row[v.id]
+    if hits and hits[contactSlot(index,v.charged)]==2 and s:get('autoDodge') and not s:get('hitTimes')[v.id] then
+        return 'Q'
+    end
+    if s:get('autoCounter') and (choice=='Counter' or (heavy and not choice)) then return 'Counter' end
+    return 'F'
+end
+function Duel:policy(v,index,route,swing,heavy)
     local s=self.s
     if not v.player or s:get('hitTimes')[v.id] then return route end
     if self:multi(v) and index>1 and s:get('autoParry') then return 'F' end
@@ -3839,13 +3880,16 @@ function Duel:signal(kind,now)
     if now<a.due-.14 then return end
     if kind=='stun' then self:miss(a.v,a.index)
     elseif a.key=='F' and (kind=='paired' or kind=='block') then
-        self:sample(a.id,a.key,kind=='paired' and 1 or .6);self.trial=nil
+        self:blockResult(a,false)
+        if a.learn then self:sample(a.id,a.key,kind=='paired' and 1 or .6) end
+        self.trial=nil
     end
 end
 function Duel:escaped()
     self.chain=0;self.comboUntil=0;self.retreatUntil=0
 end
 function Duel:reset()
+    table.clear(self.blockMisses)
     self:escaped();self.trial=nil;self.untilKick=0;self.stunAt=-10
     self.lossAt=nil;self.countedStun=nil;self.lastAnim=-10;self.lastSound=-10;self.lastPair=-10;self.lastKick=-10
     self.threat=nil;self.nextHit=nil;self.focus=nil;self.recall=0
@@ -3960,7 +4004,7 @@ function Duel:mount(api,hud,flash)
     ui:toggle(p,'Адаптивный выбор F / Q / Counter','learnDefense')
     text(p,'Выбор по исходам за текущую сессию. Действуют включённые способы защиты, лимиты дистанции и ручные тайминги.')
     ui:button(p,'Сбросить обучение защиты',function()
-        self.trial=nil;table.clear(self.scores);self.count=0;flash('Обучение сброшено')
+        self.trial=nil;table.clear(self.scores);table.clear(self.blockMisses);self.count=0;flash('Обучение сброшено')
     end)
     local b=ui:section(page,'ВЫХОД ИЗ СЕРИИ')
     ui:toggle(b,'Combo Breaker · искать окно Burst','comboBreaker')
@@ -4005,6 +4049,9 @@ function Duel:mount(api,hud,flash)
     self.tries=0
     s:subscribe(function(k)
         if k=='learnDefense' then self.trial=nil end
+        if k=='dodgeFallbackOnly' or k=='autoParry' or k=='autoDodge' or k=='hitTimes' then
+            table.clear(self.blockMisses);self.trial=nil
+        end
         if k=='smartPunish' or k=='disengage' then self:release(true) end
         if k=='comboBreaker' then self.comboUntil=0 end
         if k=='disengage' then self.retreatUntil=0 end
@@ -4097,6 +4144,56 @@ function Duel:render(now,api,root,players,target,party,active,direction)
     end
 end
 return Duel
+end
+modules['DefensePresets'] = function()
+local Presets={}
+local common={
+    autoParry=true,parryMode='Новая',chainGuard=true,weaponGuard=true,assetTimings=true,
+    interrupt=true,adaptiveM1=true,checkCharge=true,holdThroughHit=true,reserveParry=true,multiDefense=true,
+    pvpLatency=true,fightPlayers=true,ogiDefense=true,delayedCuts=true,
+    autoDodge=true,dodgeFallbackOnly=true,dodgeHeavyOnly=false,dodgeQuickFallback=true,
+    disengage=false,autoHeal=true,autoRCT=true,
+}
+local profiles={
+    {name='Итадори',title='Итадори · F, Q, RCT, Counter Kick и Burst',
+        settings={autoCounter=true,heldCounter=true,kickGuard=true,autoBurst=true,comboBreaker=true}},
+    {name='Другие билды',title='Другие билды · F, Q и RCT',
+        settings={autoCounter=false,heldCounter=false,kickGuard=true,autoBurst=false,comboBreaker=false}},
+}
+for _,profile in ipairs(profiles) do
+    for k,v in pairs(common) do profile.settings[k]=v end
+end
+function Presets.mount(ui,page,s,flash)
+    local panel=ui:section(page,'ПРЕСЕТЫ ЗАЩИТЫ')
+    local status=ui:label(panel,'',13)
+    local buttons={}
+    local function refresh()
+        local active='Свои настройки'
+        for i,profile in ipairs(profiles) do
+            local match=true
+            for k,v in pairs(profile.settings) do
+                if s:get(k)~=v then match=false;break end
+            end
+            if match then active=profile.name end
+            ui:setButtonColor(buttons[i],match and ui.colors.accent or ui.colors.surface)
+            buttons[i].TextColor3=match and ui.colors.onAccent or ui.colors.text
+        end
+        status.Text=active
+    end
+    for i,profile in ipairs(profiles) do
+        buttons[i]=ui:button(panel,profile.title,function()
+            for k,v in pairs(profile.settings) do
+                if s:get(k)~=v then s:set(k,v) end
+            end
+            flash('Защита · '..profile.name)
+        end)
+    end
+    ui:label(panel,'В PvP приоритет у F. Q в запасе после двух неудач F. Пороги RCT и тайминги сохраняются.',12)
+    s:subscribe(function(k) if profiles[1].settings[k]~=nil then refresh() end end)
+    table.insert(ui.skinControls,refresh)
+    refresh()
+end
+return Presets
 end
 modules['Tools'] = function()
 local Tools={}
@@ -4209,6 +4306,7 @@ function Tools.new(api)
     end
     local page=ctx:tab('Тактика')
     local defense=ctx:tab('Защита')
+    import('DefensePresets').mount(ui,defense,s,flash)
     local recording=ctx:tab('Запись')
     local duel=import('Duel').new(s)
     duel:mount(api,hud,flash)
@@ -4418,6 +4516,8 @@ function Tools.new(api)
     local feedback=ui:label(fight,'',13)
     feedback.TextWrapped=true; feedback.Size=UDim2.new(1,0,0,58)
     local dodge=ui:section(defense,'УКЛОНЕНИЕ  /  Q')
+    ui:toggle(dodge,'Q в запасе после двух неудач F','dodgeFallbackOnly')
+    ui:label(dodge,'Если один и тот же удар противника дважды оглушил после F, при следующем повторе возможна попытка Q. Блок или парирование сбрасывает счётчик.',12)
     ui:toggle(dodge,'Только R и зажатые удары','dodgeHeavyOnly')
     ui:toggle(dodge,'Уклоняться от Burst','dodgeBurst')
     ui:slider(dodge,'Дистанция, studs','dodgeRange',4,30,1)
@@ -5209,7 +5309,9 @@ function Tools.new(api)
         local key=pressActor.id
         local strong=critical[key]
         local held=pressActor.charged
-        local route=duel:select(pressActor,pressIndex,weaponPolicy(pressActor),combat:isSwing(key),held or strong)
+        local policy=weaponPolicy(pressActor)
+        local route=duel:select(pressActor,pressIndex,policy,combat:isSwing(key),held or strong)
+        local useWeaponTiming=policy or (route and not s:get('dodgeFallbackOnly'))
         local series=duel:multi(pressActor)
         pressActor.response=route
         local beforeFreeze=s:get('checkCharge') and Response.freeze[key] and not held
@@ -5278,7 +5380,7 @@ function Tools.new(api)
             self.recorder:decision(pressActor,pressIndex,'reserve_f',pressTime,pressDistance)
         end
         local lead=s:get(strong and 'heavyLead' or 'leadMs')+8+(pressure and 0 or combat:early())+combat:lead(key)
-        if route and key=='91054245077721' then
+        if useWeaponTiming and key=='91054245077721' then
             -- Earliest near loss at 225 ms against the 333 ms RunAttack marker.
             lead=math.max(lead,(333-225)/pressTrack.Speed+35)
         end
@@ -5313,7 +5415,7 @@ function Tools.new(api)
                     self.recorder:parry('press',key,pressTime,pressActor,pressIndex)
                     down=true;heldBy=pressActor;heldIndex=pressIndex;lastPress=now
                     local duration=Tools.holdDuration(s:get('holdMs'),pressRaw,s:get('holdThroughHit'))
-                    if route and game.PlaceVersion~=1347 and s:get('holdThroughHit') then
+                    if useWeaponTiming and game.PlaceVersion~=1347 and s:get('holdThroughHit') then
                         local adjusted=Response.extendHold(key,pressTrack.TimePosition,pressTrack.Speed,duration)
                         pressActor.extended=adjusted>duration
                         duration=adjusted
@@ -5347,6 +5449,7 @@ function Tools.new(api)
             combat.pressureAt=nil
             for _,v in pairs(active) do v.guardUntil=nil end
         end
+        if k=='autoCounter' and not s:get(k) and pending and pending.kind=='counter' then cancelAction('cancelled') end
         if k=='autoDodge' and not s:get(k) then
             if pending and pending.kind=='dodge' then cancelAction('cancelled') else releaseQ() end
             qPulse=nil
@@ -6572,7 +6675,7 @@ function Transfer.mount(api,ui,page)
     end
     local queued=false
     local function refresh()
-        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.8.2 из GitHub.' or 'Автозапуск отключён.'
+        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.8.3 из GitHub.' or 'Автозапуск отключён.'
     end
     refresh()
     state:subscribe(function(k) if k=='autoTeleport' then refresh() end end)
@@ -6734,7 +6837,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.8.2'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.8.3'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
