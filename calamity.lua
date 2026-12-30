@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.8.3 / standalone bundle
+-- Calamity Obsidian 1.8.4 / standalone bundle
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -33,7 +33,7 @@ State.defaults = {
     lootRadar=false,lootRange=500,lootFilter='',lootOrbs=false,
     attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,partyCheck=true,fightPlayers=false,fightRange=18,
     pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,parryFlash=false,bind_parryFlash='—',clickMs=35,damageCounter=false,damageRange=350,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
-    parryMode='Старая',weaponGuard=true,rushRange=21,chainGuard=true,ogiDefense=true,reserveParry=true,dodgeBurst=false,autoDodge=false,bind_autoDodge='—',dodgeLead=145,dodgeHold=43,dodgeQuickFallback=true,dodgeCooldown=3500,dodgeRange=12,dodgeHeavyOnly=false,dodgeFallbackOnly=false,
+    parryMode='Старая',weaponGuard=true,rushRange=21,chainGuard=true,ogiDefense=true,reserveParry=true,dodgeBurst=false,autoDodge=false,bind_autoDodge='—',dodgeLead=145,dodgeHold=43,dodgeQuickFallback=true,dodgeCooldown=3500,dodgeRange=12,dodgeHeavyOnly=false,dodgeFallbackOnly=false,dodgeNoParry=false,
     uprootDefense=false,checkCharge=true,heavyLead=110,heavyCounterLead=190,heldCounter=true,delayedCuts=true,
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     autoBlackFlash=false,bind_autoBlackFlash='—',flashOffset=0,autoDefend=false,defenseMode='Parry',defenseFallback='Block',defenseCritical='Parry',dodgeDirection='Back',
@@ -658,7 +658,7 @@ function Window.new(state)
     end)
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.8.3',15)
+    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.8.4',15)
     title.Font=Enum.Font.SourceSansBold; title.TextColor3=c.line; title.Size=UDim2.fromOffset(268,38)
     local current=ui:label(bar,'',14)
     current.Position=UDim2.fromOffset(268,0); current.Size=UDim2.new(1,-368,1,0)
@@ -754,7 +754,7 @@ function Window.new(state)
         title.Size=UDim2.fromOffset(268,folio and 52 or 38)
         title.Font=folio and Enum.Font.Antique or signal and Enum.Font.Code or Enum.Font.SourceSansBold
         title.TextSize=folio and 25 or signal and 16 or 15
-        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.8.3'
+        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.8.4'
         title.TextColor3=c.line
         current.Size=UDim2.new(1,folio and -510 or -368,1,0)
         current.TextTruncate=Enum.TextTruncate.AtEnd
@@ -2700,7 +2700,7 @@ function Recorder.new(api,page,metrics)
     help.TextWrapped=true;help.Size=UDim2.new(1,0,0,42)
     local recordedSettings={'autoHeal','autoRCT','healBelow','healUntil','rctEnergy','antiHR','smartPunish','kickGuard','multiDefense','feints','learnDefense','comboBreaker','disengage','retreatRange','bfCalibrate','bfTracker',
         'autoParry','autoCounter','autoDodge','autoBurst','parryFlash','autoBlackFlash','flashOffset','smartClick','clickMs','leadMs','heavyLead','counterLead','heavyCounterLead',
-        'dodgeLead','dodgeHold','dodgeQuickFallback','dodgeCooldown','dodgeRange','dodgeHeavyOnly','dodgeFallbackOnly','dodgeBurst','reserveParry','parryMode','weaponGuard','rushRange','chainGuard','ogiDefense','hitTimes','earlyMs','pvpLatency','fightRange','counterRange','holdMs',
+        'dodgeLead','dodgeHold','dodgeQuickFallback','dodgeCooldown','dodgeRange','dodgeHeavyOnly','dodgeFallbackOnly','dodgeNoParry','dodgeBurst','reserveParry','parryMode','weaponGuard','rushRange','chainGuard','ogiDefense','hitTimes','earlyMs','pvpLatency','fightRange','counterRange','holdMs',
         'holdThroughHit','delayedCuts','checkCharge','heldCounter','adaptiveM1','interrupt','assetTimings','partyCheck','fightPlayers'}
     local function emit(s,event)
         if not s.running then return end
@@ -3126,6 +3126,15 @@ local swings={
  ["113674790364890"]=true,
  ["87054292547448"]=true,
 }
+-- Capture 1798596766, build 1347: 22 + 23 + 12 local starts at speed 1
+-- followed Q by 91-128 ms. The same side animations at 1.6 also occur without Q.
+local extraDashes={['80022839770862']=true,['79256709188535']=true,['112485258107228']=true}
+function Combat.localDash(key,track,inputAt,now)
+ if key=='72679704918800' then return true end
+ if game.PlaceVersion~=1347 or not extraDashes[key] or not inputAt then return false end
+ local elapsed=now-inputAt
+ return elapsed>=0 and elapsed<=.144 and track.Speed==1 and not track.Looped and track.Priority==Enum.AnimationPriority.Action2
+end
 function Combat.adapt(old,result)
  if result=="block" then return math.max(-35,old-10) end
  if result=="stun" then return math.min(35,old+10) end
@@ -3271,7 +3280,7 @@ function Combat.new(api,ui,ready,release,isDown,flash,ring)
   for h,w in pairs(hp) do w.conn:Disconnect() hp[h]=nil end
   for t in pairs(watch) do detach(t) end table.clear(events)
   table.clear(tracks)
-  self.kickAt,self.dashAt,self.pressureAt,self.stunTrack=nil,nil,nil,nil
+  self.kickAt,self.dashAt,self.pressureAt,self.stunTrack,self.qInputAt=nil,nil,nil,nil,nil
   char,animator,pending,last,expires=nil,nil,nil,nil,nil
   self.total=0 label.Visible=false
  end
@@ -3317,7 +3326,10 @@ function Combat.new(api,ui,ready,release,isDown,flash,ring)
   if key=="113368956609338" or key=="119462565345744" then
    self.kickAt=os.clock()
    signal=key=="113368956609338" and "counter_windup" or "counter_kick"
-  elseif key=="72679704918800" then self.dashAt=os.clock() signal="dash"
+  elseif Combat.localDash(key,t,self.qInputAt,os.clock()) then
+   self.dashAt=os.clock()
+   self.qInputAt=nil
+   signal="dash"
   elseif parries[key] then signal="parry"
   elseif blocks[key] then signal="block"
   elseif stuns[key] then self.stunTrack=t signal="stun" end
@@ -3557,6 +3569,14 @@ end
 function Response.budget(left,lead,guard,limited)
     if not guard then return true end
     return math.min(left,lead)>=(limited and 180 or 130)
+end
+-- These are the existing input debounce limits, not a server cooldown.
+function Response.canPressF(at,lastPress,lastUp)
+    return at-lastUp>=.016 and at-lastPress>.12
+end
+function Response.parryGap(now,left,lastPress,lastUp,assist)
+    if not Response.canPressF(now+left/1000,lastPress,lastUp) then return 'q_f_gap' end
+    if assist then return assist:parryRestriction() end
 end
 -- Build 1328 PvP captures 1798134398, 1798135500 and 1798136308.
 -- Policies are choices, not claims about unblockable hits. Keep asset times intact.
@@ -3807,7 +3827,7 @@ end
 function Duel:select(v,index,route,swing,heavy)
     local choice=self:policy(v,index,route,swing,heavy)
     local s=self.s
-    if not s:get('dodgeFallbackOnly') or not s:get('autoParry') then return choice end
+    if not s:get('autoParry') or not (s:get('dodgeFallbackOnly') or s:get('dodgeNoParry')) then return choice end
     if self:multi(v) and index>1 then return 'F' end
     local row=self.blockMisses[v.o]
     local hits=row and row[v.id]
@@ -4151,7 +4171,7 @@ local common={
     autoParry=true,parryMode='Новая',chainGuard=true,weaponGuard=true,assetTimings=true,
     interrupt=true,adaptiveM1=true,checkCharge=true,holdThroughHit=true,reserveParry=true,multiDefense=true,
     pvpLatency=true,fightPlayers=true,ogiDefense=true,delayedCuts=true,
-    autoDodge=true,dodgeFallbackOnly=true,dodgeHeavyOnly=false,dodgeQuickFallback=true,
+    autoDodge=true,dodgeFallbackOnly=true,dodgeNoParry=true,dodgeHeavyOnly=false,dodgeQuickFallback=true,
     disengage=false,autoHeal=true,autoRCT=true,
 }
 local profiles={
@@ -4188,7 +4208,7 @@ function Presets.mount(ui,page,s,flash)
             flash('Защита · '..profile.name)
         end)
     end
-    ui:label(panel,'В PvP приоритет у F. Q в запасе после двух неудач F. Пороги RCT и тайминги сохраняются.',12)
+    ui:label(panel,'Q при недоступном парировании или после двух неудач F. Пороги RCT и тайминги сохраняются.',12)
     s:subscribe(function(k) if profiles[1].settings[k]~=nil then refresh() end end)
     table.insert(ui.skinControls,refresh)
     refresh()
@@ -4516,6 +4536,8 @@ function Tools.new(api)
     local feedback=ui:label(fight,'',13)
     feedback.TextWrapped=true; feedback.Size=UDim2.new(1,0,0,58)
     local dodge=ui:section(defense,'УКЛОНЕНИЕ  /  Q')
+    ui:toggle(dodge,'Q, если парирование недоступно','dodgeNoParry')
+    ui:label(dodge,'M1–M4, R и зажатые удары. Не ждёт двух неудач, если парирование запрещено или до удара не успеть повторно нажать F. Действует и при фильтре «Только R». Удерживаемый блок сохраняется.',12)
     ui:toggle(dodge,'Q в запасе после двух неудач F','dodgeFallbackOnly')
     ui:label(dodge,'Если один и тот же удар противника дважды оглушил после F, при следующем повторе возможна попытка Q. Блок или парирование сбрасывает счётчик.',12)
     ui:toggle(dodge,'Только R и зажатые удары','dodgeHeavyOnly')
@@ -4886,6 +4908,7 @@ function Tools.new(api)
         local now,p=os.clock(),qPulse
         if began then
             if input:GetFocusedTextBox() or not focused or ctx.captureKey then return end
+            if not used and self.combat then self.combat.qInputAt=now end
             if p and not p.began and not p.ended and now-p.at<=.105 and (not p.up or now-p.up<=.02) then
                 p.began=true
                 self.metrics.dodgeInputs+=1
@@ -4939,6 +4962,7 @@ function Tools.new(api)
         end
     end
     local function resetDefense()
+        if self.combat then self.combat.qInputAt=nil end
         duel:reset()
         release()
         cancelAction('cancelled')
@@ -5018,13 +5042,13 @@ function Tools.new(api)
     local function dashRemaining(now)
         return math.max(0,s:get('dodgeCooldown')/1000-(now-math.max(lastDash,combat.dashAt or -math.huge)))
     end
-    local function canDodge(now,distance,v)
+    local function canDodge(now,distance,v,noParry)
         local ch=me.Character
         if not s:get('autoDodge') or not capable or qFault or not ch or distance>s:get('dodgeRange') then return false end
         if combat.stunTrack and combat.stunTrack.IsPlaying and s:get('reserveParry') and s:get('autoParry') then return false end
         if v.id=='76378206596976' then
             if not s:get('dodgeBurst') then return false end
-        elseif s:get('dodgeHeavyOnly') and not (critical[v.id] or v.charged) then return false end
+        elseif not noParry and s:get('dodgeHeavyOnly') and not (critical[v.id] or v.charged) then return false end
         if dashRemaining(now)>0 or dashDown or qReserved or input:IsKeyDown(Enum.KeyCode.Q) then return false end
         return game.GameId==10771959469 and game.PlaceId==92364864530407
             and not ctx.window.Visible and not s:get('freeCam') and not me:GetAttribute('InDialogue')
@@ -5041,7 +5065,9 @@ function Tools.new(api)
         if kind=='counter' then duel.untilKick=now+.35 end
         duel:attempt(v,index,kind=='counter' and 'Counter' or 'Q',now,left)
         local reserve=guard and (left>=180 and 75 or 35) or 0
-        local waitTime=.105
+        -- Build 1347: 128 ms from the input event plus up to 16 ms to dispatch.
+        -- The F reserve still ends the wait early on regular dodges.
+        local waitTime=game.PlaceVersion==1347 and .144 or .105
         if kind=='counter' then
             waitTime,reserve=Response.kickWindow(v.id,v.response,left,guard,game.PlaceVersion)
         end
@@ -5275,7 +5301,7 @@ function Tools.new(api)
             warning.Text=best and string.format('УДАР   %.0f мс   /   %s',best,attacker.name) or (signalTime and string.format('СИГНАЛ · %.0f мс / %s',signalTime,signalActor.name) or 'Возможная атака · '..unknown.name)
         end
         local pressure=underPressure(now,pressActor,pressTime)
-        if pressure and pending and pending.v==pressActor and pressTime<=180 then
+        if pressure and pending and not pending.noParry and pending.v==pressActor and pressTime<=180 then
             local stamp=combat.dashAt
             if pending.kind=='counter' then stamp=combat.kickAt end
             if not stamp or stamp<pending.at then
@@ -5311,7 +5337,7 @@ function Tools.new(api)
         local held=pressActor.charged
         local policy=weaponPolicy(pressActor)
         local route=duel:select(pressActor,pressIndex,policy,combat:isSwing(key),held or strong)
-        local useWeaponTiming=policy or (route and not s:get('dodgeFallbackOnly'))
+        local useWeaponTiming=policy or (route and not s:get('dodgeFallbackOnly') and not s:get('dodgeNoParry'))
         local series=duel:multi(pressActor)
         pressActor.response=route
         local beforeFreeze=s:get('checkCharge') and Response.freeze[key] and not held
@@ -5327,16 +5353,30 @@ function Tools.new(api)
         local guard=s:get('reserveParry') and s:get('autoParry') and capable
         local prefer=route and capable and s:get('autoParry')
         if series and pressIndex>1 then pressure=true end
+        local dodgeLead=s:get('dodgeLead')
+        local noParry
+        if free and capable and s:get('dodgeNoParry') and s:get('autoParry') and s:get('autoDodge')
+            and (strong or held or combat:isSwing(key)) and pressTime>0 and pressTime<=400
+            and pressActor.tried~=pressIndex and pressActor.failedQ~=pressIndex
+            and not (combat.stunTrack and combat.stunTrack.IsPlaying) then
+            noParry=Response.parryGap(now,pressTime,lastPress,lastUp,api.assist)
+        end
         local optional=not pressure and free and pressActor.tried~=pressIndex and not (prefer and route=='F')
         if optional and guard and pressTime<=350 and (s:get('autoDodge') or s:get('autoCounter')) and combat:windingUp() then
             optional=false
             if pressTime<=180 then self.recorder:decision(pressActor,pressIndex,'own_windup',pressTime,pressDistance) end
         end
-        local dodgeLead=s:get('dodgeLead')
-        if optional and pressActor.failedQ~=pressIndex and not (prefer and route=='Counter')
+        local normalQ=optional and pressActor.failedQ~=pressIndex and not (prefer and route=='Counter')
             and (melee[key] or burstSkills[key] or key=='76378206596976' or Response.kukuru[key] or route=='Q')
-            and canDodge(now,pressDistance,pressActor) and Response.budget(pressTime,dodgeLead,guard,now<limitedUntil.dodge) then
+            and Response.budget(pressTime,dodgeLead,guard,now<limitedUntil.dodge)
+        -- Keep the normal route if Q itself is unavailable. A missing F window
+        -- needs no time reserve for a second F and can override chain guard.
+        if (noParry or normalQ) and canDodge(now,pressDistance,pressActor,noParry) then
             if pressTime>dodgeLead then return end
+            if noParry then
+                pressActor.response='Q'
+                self.recorder:decision(pressActor,pressIndex,noParry,pressTime,pressDistance)
+            end
             combat:interruptCharge('dodge')
             -- InputBegan can run synchronously inside the keypress call.
             local sentAt=os.clock()
@@ -5346,9 +5386,11 @@ function Tools.new(api)
             local ok,result=pcall(sendDown,0x51)
             if (ok and result~=false) or (qPulse and qPulse.began) or input:IsKeyDown(Enum.KeyCode.Q) then
                 lastDash=sentAt;dashDown=true;dashUpAt=sentAt+s:get('dodgeHold')/1000
-                watchAction('dodge',pressActor,pressIndex,pressTrack,sentAt,pressTime,pressDistance,guard)
+                watchAction('dodge',pressActor,pressIndex,pressTrack,sentAt,pressTime,pressDistance,guard and not noParry)
+                pending.noParry=noParry
                 return
             end
+            pressActor.response=route
             pressActor.failedQ=pressIndex
             qPulse=nil
             self.recorder:decision(pressActor,pressIndex,'dodge_failed',pressTime,pressDistance)
@@ -5403,7 +5445,7 @@ function Tools.new(api)
             if free and now-lastUp<.016 and s:get('recordAttacks') then
                 self.recorder:decision(pressActor,pressIndex,'release_gap',pressTime,pressDistance)
             end
-            if free and now-lastUp>=.016 and now-lastPress>.12 then
+            if free and Response.canPressF(now,lastPress,lastUp) then
                 combat:interruptCharge('defense')
                 local ok,result=pcall(sendDown,0x46)
                 if ok and result~=false then
@@ -6220,6 +6262,21 @@ return AutoEat
 end
 modules['Assist'] = function()
 local Assist={}
+-- Accept only explicit boolean evidence. Absent flags and numeric values
+-- have no assumed meaning across builds.
+function Assist.parryFlags(canParry,ready,cooldown)
+    if cooldown==true then return 'q_f_cooldown' end
+    if canParry==false or ready==false then return 'q_f_disabled' end
+end
+local function parryAttributes(o)
+    return Assist.parryFlags(o:GetAttribute('CanParry'),o:GetAttribute('ParryReady'),o:GetAttribute('ParryCooldown'))
+end
+local function entityParryFlags(module)
+    local entity=module.Entity
+    if type(entity)=='table' then
+        return Assist.parryFlags(rawget(entity,'CanParry'),rawget(entity,'ParryReady'),rawget(entity,'ParryCooldown'))
+    end
+end
 function Assist.healthWanted(active,hp,energy,efficiency,low,high,reserve)
     if energy<=reserve then return false end
     if active then return hp<math.max(low+1,high) end
@@ -6286,6 +6343,18 @@ function Assist.new(api)
     end
     self.food=import('AutoEat').new(api,allowed)
     local function character() local ch=me.Character; local h=ch and ch:FindFirstChildOfClass('Humanoid'); if h and h.Health>0 then return ch,h end end
+    function self:parryRestriction()
+        local ch=me.Character
+        if not supported or not ch then return end
+        local reason=parryAttributes(ch) or parryAttributes(me)
+        if reason then return reason end
+        if replicator and replicatorSource and replicatorSource:IsDescendantOf(rs) then
+            local ok,value=pcall(entityParryFlags,replicator)
+            if ok then return value end
+        else
+            resolveCooldowns()
+        end
+    end
     local function cooling(name)
         if not replicator or not replicatorSource or not replicatorSource:IsDescendantOf(rs) then
             resolveCooldowns()
@@ -6675,7 +6744,7 @@ function Transfer.mount(api,ui,page)
     end
     local queued=false
     local function refresh()
-        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.8.3 из GitHub.' or 'Автозапуск отключён.'
+        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.8.4 из GitHub.' or 'Автозапуск отключён.'
     end
     refresh()
     state:subscribe(function(k) if k=='autoTeleport' then refresh() end end)
@@ -6837,7 +6906,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.8.3'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.8.4'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
