@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.8.4 / standalone bundle
+-- Calamity Obsidian 1.8.5 / standalone bundle
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -37,7 +37,7 @@ State.defaults = {
     uprootDefense=false,checkCharge=true,heavyLead=110,heavyCounterLead=190,heldCounter=true,delayedCuts=true,
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     autoBlackFlash=false,bind_autoBlackFlash='—',flashOffset=0,autoDefend=false,defenseMode='Parry',defenseFallback='Block',defenseCritical='Parry',dodgeDirection='Back',
-    autoBurst=false,autoCounter=false,counterRange=12,counterLead=140,autoClash=false,autoVeilChant=false,chantDelay=120,
+    autoBurst=false,autoCounter=false,counterPriority=true,npcCounterLatency=true,counterRange=12,counterLead=140,autoClash=false,autoVeilChant=false,chantDelay=120,
     autoEat=false,bind_autoEat='—',eatMode='Сытость',eatBelow=45,eatInterval=120,eatPause=true,
     eatScale='Авто',eatF1=true,eatF4=true,eatF5=true,
     autoHeal=false,autoRCT=false,healBelow=50,healUntil=90,rctEnergy=20,autoBandages=false,bandageStock=3,
@@ -658,7 +658,7 @@ function Window.new(state)
     end)
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.8.4',15)
+    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.8.5',15)
     title.Font=Enum.Font.SourceSansBold; title.TextColor3=c.line; title.Size=UDim2.fromOffset(268,38)
     local current=ui:label(bar,'',14)
     current.Position=UDim2.fromOffset(268,0); current.Size=UDim2.new(1,-368,1,0)
@@ -754,7 +754,7 @@ function Window.new(state)
         title.Size=UDim2.fromOffset(268,folio and 52 or 38)
         title.Font=folio and Enum.Font.Antique or signal and Enum.Font.Code or Enum.Font.SourceSansBold
         title.TextSize=folio and 25 or signal and 16 or 15
-        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.8.4'
+        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.8.5'
         title.TextColor3=c.line
         current.Size=UDim2.new(1,folio and -510 or -368,1,0)
         current.TextTruncate=Enum.TextTruncate.AtEnd
@@ -2699,7 +2699,7 @@ function Recorder.new(api,page,metrics)
     local help=ui:label(section,'Включи запись перед боем. После выключения отправь JSON для анализа. Запись не меняет тайминги автоматически.',12)
     help.TextWrapped=true;help.Size=UDim2.new(1,0,0,42)
     local recordedSettings={'autoHeal','autoRCT','healBelow','healUntil','rctEnergy','antiHR','smartPunish','kickGuard','multiDefense','feints','learnDefense','comboBreaker','disengage','retreatRange','bfCalibrate','bfTracker',
-        'autoParry','autoCounter','autoDodge','autoBurst','parryFlash','autoBlackFlash','flashOffset','smartClick','clickMs','leadMs','heavyLead','counterLead','heavyCounterLead',
+        'autoParry','autoCounter','counterPriority','npcCounterLatency','autoDodge','autoBurst','parryFlash','autoBlackFlash','flashOffset','smartClick','clickMs','leadMs','heavyLead','counterLead','heavyCounterLead',
         'dodgeLead','dodgeHold','dodgeQuickFallback','dodgeCooldown','dodgeRange','dodgeHeavyOnly','dodgeFallbackOnly','dodgeNoParry','dodgeBurst','reserveParry','parryMode','weaponGuard','rushRange','chainGuard','ogiDefense','hitTimes','earlyMs','pvpLatency','fightRange','counterRange','holdMs',
         'holdThroughHit','delayedCuts','checkCharge','heldCounter','adaptiveM1','interrupt','assetTimings','partyCheck','fightPlayers'}
     local function emit(s,event)
@@ -2926,14 +2926,15 @@ function Recorder.new(api,page,metrics)
         local session=self.session
         if session and session.running then emit(session,{type='local_defense',signal=kind,id=id}) end
     end
-    function self:decision(v,index,reason,left,distance,dot,elapsed)
+    function self:decision(v,index,reason,left,distance,dot,elapsed,lead)
         local session=self.session
         if not session or not session.running then return end
         v.decisions=v.decisions or {}
         local key=tostring(index)..':'..reason
         if v.decisions[key] then return end
         v.decisions[key]=true
-        identify(session,v,{type='defense_decision',id=v.id,index=index,reason=reason,remainingMs=rounded(left),distance=rounded(distance),dot=rounded(dot),elapsedMs=rounded(elapsed)})
+        identify(session,v,{type='defense_decision',id=v.id,index=index,reason=reason,remainingMs=rounded(left),
+            distance=rounded(distance),dot=rounded(dot),elapsedMs=rounded(elapsed),pingMs=self.pingMs,counterLeadMs=lead})
     end
     function self:duelEvent(action,key,detail)
         local session=self.session
@@ -4176,9 +4177,9 @@ local common={
 }
 local profiles={
     {name='Итадори',title='Итадори · F, Q, RCT, Counter Kick и Burst',
-        settings={autoCounter=true,heldCounter=true,kickGuard=true,autoBurst=true,comboBreaker=true}},
+        settings={autoCounter=true,counterPriority=true,npcCounterLatency=true,heldCounter=true,kickGuard=true,autoBurst=true,comboBreaker=true}},
     {name='Другие билды',title='Другие билды · F, Q и RCT',
-        settings={autoCounter=false,heldCounter=false,kickGuard=true,autoBurst=false,comboBreaker=false}},
+        settings={autoCounter=false,counterPriority=false,npcCounterLatency=false,heldCounter=false,kickGuard=true,autoBurst=false,comboBreaker=false}},
 }
 for _,profile in ipairs(profiles) do
     for k,v in pairs(common) do profile.settings[k]=v end
@@ -4558,6 +4559,9 @@ function Tools.new(api)
     ui:toggle(heavy,'Ogi · угол Burst и сильной атаки','ogiDefense')
     local kick=ui:section(defense,'COUNTER KICK')
     ui:hotkey(kick,'Клавиша Counter Kick','bind_autoCounter')
+    ui:toggle(kick,'Приоритет Counter Kick против M1–M4','counterPriority')
+    ui:toggle(kick,'Поправка на задержку · боссы и NPC','npcCounterLatency')
+    ui:label(kick,'Приоритет действует при включённом Counter Kick. Если навык недоступен, остаётся обычная защита. В серии после оглушения или блока приоритет у F.',12)
     ui:slider(kick,'Радиус, studs','counterRange',4,18,1)
     ui:slider(kick,'Опережение, мс','counterLead',20,350,5)
     local parry=ui:section(defense,'ПАРИРОВАНИЕ  /  F')
@@ -5060,7 +5064,7 @@ function Tools.new(api)
             and game.PlaceId==92364864530407 and Response.supportsPolicy(game.PlaceVersion,v.id) and s:get('assetTimings')
             and not s:get('hitTimes')[v.id] and Response.route(v.id,v.charged) or nil
     end
-    local function watchAction(kind,v,index,track,now,left,distance,guard)
+    local function watchAction(kind,v,index,track,now,left,distance,guard,lead)
         v.tried=index
         if kind=='counter' then duel.untilKick=now+.35 end
         duel:attempt(v,index,kind=='counter' and 'Counter' or 'Q',now,left)
@@ -5073,7 +5077,38 @@ function Tools.new(api)
         end
         pending={kind=kind,v=v,index=index,track=track,at=now,reserve=reserve,deadline=now+waitTime,guard=guard,adjust=0}
         if playerTargets[v.o] and s:get('pvpLatency') then pending.adjust=pv.ms end
-        self.recorder:decision(v,index,kind,left,distance)
+        self.recorder:decision(v,index,kind,left,distance,nil,nil,lead)
+    end
+    local function requestCounter(v,index,track,now,left,distance,guard,priority)
+        local key=v.id
+        local lead=s:get(critical[key] and 'heavyCounterLead' or 'counterLead')
+        -- PvP already adjusts time to contact. For NPCs advance only the kick,
+        -- leaving the F deadline and the recorded animation markers intact.
+        if not v.player and s:get('npcCounterLatency') then lead+=pv.ms end
+        -- Build 1351, capture 1798652866: fist Freeze 200 ms, Hit 350 ms.
+        -- Applying the heavy policy's 155 ms gate here rejects every normal swing.
+        local enough=priority or game.PlaceVersion==1347 or not (guard and v.response=='Counter')
+            or math.min(left,lead)>=(key=='100221521555535' and 180 or 155)
+        local skip=distance>s:get('counterRange') and 'range'
+            or (combat.stunTrack and combat.stunTrack.IsPlaying) and 'stun'
+            or (combat.kickAt and now-combat.kickAt<.35) and 'in_progress'
+            or not combat:canKick(now) and 'conflict'
+            or not (enough and Response.budget(left,lead,guard,now<limitedUntil.counter)) and 'reserve'
+        if not skip then
+            local result,why=api.assist:tryKick(left,lead)
+            if result=='wait' then return true end
+            if result then
+                v.response='Counter'
+                combat:interruptCharge('counter')
+                watchAction('counter',v,index,track,now,left,distance,guard,lead)
+                return true
+            end
+            skip=why
+        end
+        if skip and left<=lead and s:get('recordAttacks') then
+            self.recorder:decision(v,index,'kick_skip_'..skip,left,distance,nil,nil,lead)
+        end
+        return false
     end
     local function checkAction(now,nextActor,nextIndex,nextLeft)
         local a=pending
@@ -5366,12 +5401,20 @@ function Tools.new(api)
             optional=false
             if pressTime<=180 then self.recorder:decision(pressActor,pressIndex,'own_windup',pressTime,pressDistance) end
         end
+        local counterEnabled=s:get('autoCounter') and melee[key] and api.assist and (not held or s:get('heldCounter'))
+        local priority=counterEnabled and s:get('counterPriority') and not strong and combat:isSwing(key)
+            and not pressure and free and pressActor.tried~=pressIndex
+        local emergencyQ=noParry and canDodge(now,pressDistance,pressActor,true)
+        -- Only commit the new route after the tool was actually equipped.
+        -- On cooldown or missing input keep the existing Q/F decision.
+        if priority and not emergencyQ and not (guard and combat:windingUp())
+            and requestCounter(pressActor,pressIndex,pressTrack,now,pressTime,pressDistance,guard,true) then return end
         local normalQ=optional and pressActor.failedQ~=pressIndex and not (prefer and route=='Counter')
             and (melee[key] or burstSkills[key] or key=='76378206596976' or Response.kukuru[key] or route=='Q')
             and Response.budget(pressTime,dodgeLead,guard,now<limitedUntil.dodge)
         -- Keep the normal route if Q itself is unavailable. A missing F window
         -- needs no time reserve for a second F and can override chain guard.
-        if (noParry or normalQ) and canDodge(now,pressDistance,pressActor,noParry) then
+        if emergencyQ or (normalQ and canDodge(now,pressDistance,pressActor,false)) then
             if pressTime>dodgeLead then return end
             if noParry then
                 pressActor.response='Q'
@@ -5395,29 +5438,8 @@ function Tools.new(api)
             qPulse=nil
             self.recorder:decision(pressActor,pressIndex,'dodge_failed',pressTime,pressDistance)
         end
-        if optional and not (prefer and route=='Q') and s:get('autoCounter') and melee[key]
-            and api.assist and (not held or s:get('heldCounter')) then
-            local lead=s:get(strong and 'heavyCounterLead' or 'counterLead')
-            local enough=game.PlaceVersion==1347 or not (guard and route=='Counter') or math.min(pressTime,lead)>=(key=='100221521555535' and 180 or 155)
-            local skip=pressDistance>s:get('counterRange') and 'range'
-                or (combat.stunTrack and combat.stunTrack.IsPlaying) and 'stun'
-                or (combat.kickAt and now-combat.kickAt<.35) and 'in_progress'
-                or not combat:canKick(now) and 'conflict'
-                or not (enough and Response.budget(pressTime,lead,guard,now<limitedUntil.counter)) and 'reserve'
-            if not skip then
-                local result,why=api.assist:tryKick(pressTime,lead)
-                skip=why
-                if result=='wait' then return end
-                if result then
-                    combat:interruptCharge('counter')
-                    watchAction('counter',pressActor,pressIndex,pressTrack,now,pressTime,pressDistance,guard)
-                    return
-                end
-            end
-            if skip and pressTime<=lead and s:get('recordAttacks') then
-                self.recorder:decision(pressActor,pressIndex,'kick_skip_'..skip,pressTime,pressDistance)
-            end
-        end
+        if not priority and optional and not (prefer and route=='Q') and counterEnabled
+            and requestCounter(pressActor,pressIndex,pressTrack,now,pressTime,pressDistance,guard,false) then return end
         if optional and guard and pressTime<130 and s:get('recordAttacks') and (s:get('autoDodge') or s:get('autoCounter')) then
             self.recorder:decision(pressActor,pressIndex,'reserve_f',pressTime,pressDistance)
         end
@@ -5545,7 +5567,9 @@ function Tools.new(api)
         if details>=1 then
             details=0
             local ok,ping=pcall(function() return me:GetNetworkPing() end)
-            pv.ms=ok and math.clamp(math.round(ping*500),0,60) or 0
+            local validPing=ok and finite(ping) and ping>=0
+            self.recorder.pingMs=validPing and math.round(ping*1000) or nil
+            pv.ms=validPing and math.clamp(math.round(ping*500),0,60) or 0
             local remaining=dashRemaining(now)
             local guard=s:get('autoParry') and s:get('reserveParry')
             local dashState=not s:get('autoDodge') and 'выкл' or qFault and 'отпусти Q вручную'
@@ -6744,7 +6768,7 @@ function Transfer.mount(api,ui,page)
     end
     local queued=false
     local function refresh()
-        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.8.4 из GitHub.' or 'Автозапуск отключён.'
+        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.8.5 из GitHub.' or 'Автозапуск отключён.'
     end
     refresh()
     state:subscribe(function(k) if k=='autoTeleport' then refresh() end end)
@@ -6906,7 +6930,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.8.4'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.8.5'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
