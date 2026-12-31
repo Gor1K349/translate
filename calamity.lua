@@ -1,4 +1,4 @@
--- Calamity Obsidian 1.8.5 / standalone bundle
+-- Calamity Obsidian 1.8.6 / standalone bundle
 local modules, cache = {}, {}
 local function import(name) if cache[name] ~= nil then return cache[name] end; assert(modules[name], name); local value=modules[name](); cache[name]=value; return value end
 modules['State'] = function()
@@ -34,7 +34,7 @@ State.defaults = {
     attackWarn=false,autoParry=false,assetTimings=true,holdThroughHit=true,projectilePredict=false,captureHits=false,recordAttacks=false,partyCheck=true,fightPlayers=false,fightRange=18,
     pvpLatency=true,adaptiveM1=true,interrupt=false,earlyMs=55,smartClick=false,parryFlash=false,bind_parryFlash='—',clickMs=35,damageCounter=false,damageRange=350,damageSize=20,damageColor='#E4E4E4',damageTime=4,damageX=0,damageY=55,bind_interrupt='-',bind_smartClick='-',bind_damageCounter='-',
     parryMode='Старая',weaponGuard=true,rushRange=21,chainGuard=true,ogiDefense=true,reserveParry=true,dodgeBurst=false,autoDodge=false,bind_autoDodge='—',dodgeLead=145,dodgeHold=43,dodgeQuickFallback=true,dodgeCooldown=3500,dodgeRange=12,dodgeHeavyOnly=false,dodgeFallbackOnly=false,dodgeNoParry=false,
-    uprootDefense=false,checkCharge=true,heavyLead=110,heavyCounterLead=190,heldCounter=true,delayedCuts=true,
+    heatedBurstParry=true,heatedBurstLead=110,uprootDefense=false,checkCharge=true,heavyLead=110,heavyCounterLead=190,heldCounter=true,delayedCuts=true,
     leadMs=110,holdMs=90,hitTimes={},manualId='',manualTime='',buildBase={},
     autoBlackFlash=false,bind_autoBlackFlash='—',flashOffset=0,autoDefend=false,defenseMode='Parry',defenseFallback='Block',defenseCritical='Parry',dodgeDirection='Back',
     autoBurst=false,autoCounter=false,counterPriority=true,npcCounterLatency=true,counterRange=12,counterLead=140,autoClash=false,autoVeilChant=false,chantDelay=120,
@@ -103,7 +103,7 @@ function State.new()
         if k=='espOutlineWidth' then assert(v>=1 and v<=3 and v%1==0) end
         if k=='espPlateX' or k=='espPlateY' then assert(math.abs(v)<=300) end
         if k=='espHz' then assert(v>=10 and v<=60) end
-        local limits={eatBelow={5,95},eatInterval={15,600},retreatRange={3,18},rushRange={4,30},heavyLead={0,300},heavyCounterLead={20,350},dodgeLead={25,300},dodgeHold={25,90},dodgeRange={4,30},dodgeCooldown={500,10000},counterRange={4,18},counterLead={20,350},chantDelay={80,500},healBelow={5,95},healUntil={10,100},rctEnergy={0,90},bandageStock={0,30},bankFree={0,20},bankKeep={0,100}}
+        local limits={heatedBurstLead={0,300},eatBelow={5,95},eatInterval={15,600},retreatRange={3,18},rushRange={4,30},heavyLead={0,300},heavyCounterLead={20,350},dodgeLead={25,300},dodgeHold={25,90},dodgeRange={4,30},dodgeCooldown={500,10000},counterRange={4,18},counterLead={20,350},chantDelay={80,500},healBelow={5,95},healUntil={10,100},rctEnergy={0,90},bandageStock={0,30},bankFree={0,20},bankKeep={0,100}}
         if limits[k] then assert(v>=limits[k][1] and v<=limits[k][2],'Invalid setting range') end
         if k=='selectedTargets' then for key,selected in pairs(v) do assert(type(key)=='string' and type(selected)=='boolean','Invalid selected target') end end
         self.values[k]=v
@@ -658,7 +658,7 @@ function Window.new(state)
     end)
     local scale=ui:make('UIScale',{Scale=1},win)
     local bar=ui:make('Frame',{Size=UDim2.new(1,0,0,38),BackgroundColor3=c.secondary,BorderSizePixel=0},win)
-    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.8.5',15)
+    local title=ui:label(bar,'   OBSIDIAN    /    CALAMITY     1.8.6',15)
     title.Font=Enum.Font.SourceSansBold; title.TextColor3=c.line; title.Size=UDim2.fromOffset(268,38)
     local current=ui:label(bar,'',14)
     current.Position=UDim2.fromOffset(268,0); current.Size=UDim2.new(1,-368,1,0)
@@ -754,7 +754,7 @@ function Window.new(state)
         title.Size=UDim2.fromOffset(268,folio and 52 or 38)
         title.Font=folio and Enum.Font.Antique or signal and Enum.Font.Code or Enum.Font.SourceSansBold
         title.TextSize=folio and 25 or signal and 16 or 15
-        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.8.5'
+        title.Text=folio and '  Obsidian    /    Folio' or signal and '  [ SIGNAL ]   OBSIDIAN' or '   OBSIDIAN    /    CALAMITY     1.8.6'
         title.TextColor3=c.line
         current.Size=UDim2.new(1,folio and -510 or -368,1,0)
         current.TextTruncate=Enum.TextTruncate.AtEnd
@@ -2700,7 +2700,7 @@ function Recorder.new(api,page,metrics)
     help.TextWrapped=true;help.Size=UDim2.new(1,0,0,42)
     local recordedSettings={'autoHeal','autoRCT','healBelow','healUntil','rctEnergy','antiHR','smartPunish','kickGuard','multiDefense','feints','learnDefense','comboBreaker','disengage','retreatRange','bfCalibrate','bfTracker',
         'autoParry','autoCounter','counterPriority','npcCounterLatency','autoDodge','autoBurst','parryFlash','autoBlackFlash','flashOffset','smartClick','clickMs','leadMs','heavyLead','counterLead','heavyCounterLead',
-        'dodgeLead','dodgeHold','dodgeQuickFallback','dodgeCooldown','dodgeRange','dodgeHeavyOnly','dodgeFallbackOnly','dodgeNoParry','dodgeBurst','reserveParry','parryMode','weaponGuard','rushRange','chainGuard','ogiDefense','hitTimes','earlyMs','pvpLatency','fightRange','counterRange','holdMs',
+        'dodgeLead','dodgeHold','dodgeQuickFallback','dodgeCooldown','dodgeRange','dodgeHeavyOnly','dodgeFallbackOnly','dodgeNoParry','dodgeBurst','reserveParry','parryMode','weaponGuard','rushRange','chainGuard','ogiDefense','hitTimes','heatedBurstParry','heatedBurstLead','earlyMs','pvpLatency','fightRange','counterRange','holdMs',
         'holdThroughHit','delayedCuts','checkCharge','heldCounter','adaptiveM1','interrupt','assetTimings','partyCheck','fightPlayers'}
     local function emit(s,event)
         if not s.running then return end
@@ -2744,7 +2744,25 @@ function Recorder.new(api,page,metrics)
             local v=o:GetAttribute(k)
             if type(v)=='string' or type(v)=='boolean' or type(v)=='number' then attrs[k]=v end
         end
-        emit(s,{type='actor',actor=id,path=o:GetFullName(),name=target and target.name or o.Name,category=target and target.category,localPlayer=model==me.Character,attrs=attrs})
+        -- Record only exposed combat stats. Keep player and character values
+        -- separate so that a base stat isn't mistaken for a modified one.
+        local player=model and players:GetPlayerFromCharacter(model)
+        local build
+        if player then
+            build={}
+            local h=model:FindFirstChildOfClass('Humanoid')
+            if h then build.maxHealth=rounded(h.MaxHealth) end
+            for _,k in ipairs({'Grade','Level','Defense','HealthScale','Strength','Output','Technique','Clan','GorillaBuild'}) do
+                local v=player:GetAttribute(k)
+                if type(v)=='string' or type(v)=='boolean' then build[k]=v
+                elseif type(v)=='number' then build[k]=rounded(v) end
+                local m=model:GetAttribute(k)
+                if type(m)=='string' or type(m)=='boolean' then attrs[k]=m
+                elseif type(m)=='number' then attrs[k]=rounded(m) end
+            end
+        end
+        emit(s,{type='actor',actor=id,path=o:GetFullName(),name=target and target.name or o.Name,
+            category=target and target.category,localPlayer=model==me.Character,attrs=attrs,build=build})
         return id
     end
     local function stateOf(t)
@@ -3528,6 +3546,16 @@ return Combat
 end
 modules['Response'] = function()
 local Response={}
+-- Build 1353, capture 1798756024. Three paired parries at 332/333/337 ms
+-- stopped the track at position .200. The later burn is already inside the grab.
+Response.heatedId='105885520781405'
+Response.heatedContact={200}
+function Response.heatedApproach(track)
+    -- Recorder precision is 1 ms. The grab slows to ~.033, a miss speeds up.
+    return track.IsPlaying and not track.Looped and track.Priority==Enum.AnimationPriority.Action2
+        and math.round(track.Speed*1000)==600 and track.TimePosition>=0
+        and track.TimePosition*1000<Response.heatedContact[1]
+end
 -- Build 1328, captures 1798126694 / 1798127645. Animation time in ms.
 Response.freeze={
     ['122448811740656']=200,['90904254724634']=200,['134802543745542']=200,['84480899035485']=200,
@@ -4577,6 +4605,10 @@ function Tools.new(api)
     ui:toggle(parry,'Тайминги из анимаций','assetTimings')
     ui:toggle(parry,'Uproot · при броске, тест','uprootDefense')
     ui:toggle(parry,'Blood Meteorite · эксперимент','projectilePredict')
+    local heated=ui:section(defense,'HEATED BURST  /  DISASTER FLAMES')
+    ui:toggle(heated,'Парировать захват через F','heatedBurstParry')
+    ui:slider(heated,'Опережение F, мс','heatedBurstLead',0,300,5)
+    ui:label(heated,'PvP · сборка 1353. Нужны «Парирование F», «Учитывать игроков» и тайминги из анимаций. Опережение отсчитывается от захвата. Ручной тайминг имеет приоритет.',12)
     local stats=ui:label(fight,'',12)
     stats.TextWrapped=true;stats.Size=UDim2.new(1,0,0,44)
     local pv={known=0,unknown=0,late=0,press=0,ms=0,unknownId='-'}
@@ -4691,6 +4723,9 @@ function Tools.new(api)
         local manual=s:get('hitTimes')[id]
         if manual then return {manual} end
         if s:get('assetTimings') and game.GameId==10771959469 and game.PlaceId==92364864530407 then
+            if id==Response.heatedId and game.PlaceVersion==1353 and s:get('heatedBurstParry') then
+                return Response.heatedContact
+            end
             if game.PlaceVersion==1328 then
                 if Response.kukuru[id] then return Response.kukuru[id] end
                 local late=s:get('delayedCuts') and Response.lateCut(id,profile)
@@ -5256,6 +5291,9 @@ function Tools.new(api)
                 active[track]=nil
             else
                 local impacts=timings(v.id,v.profile)
+                if impacts==Response.heatedContact and (not v.player or not s:get('autoParry') or not Response.heatedApproach(track)) then
+                    impacts=nil
+                end
                 local model=not impacts and s:get('assetTimings') and ProjectileTimings[v.id]
                 local radius=s:get('fightRange')
                 local limit=model and math.max(radius,model.max) or radius
@@ -5370,8 +5408,11 @@ function Tools.new(api)
         local key=pressActor.id
         local strong=critical[key]
         local held=pressActor.charged
+        local heated=key==Response.heatedId and timings(key,pressActor.profile)==Response.heatedContact
+        if heated and (ctx.window.Visible or s:get('freeCam') or input:IsKeyDown(Enum.KeyCode.Q)
+            or me:GetAttribute('InMenu') or me:GetAttribute('InDialogue')) then return end
         local policy=weaponPolicy(pressActor)
-        local route=duel:select(pressActor,pressIndex,policy,combat:isSwing(key),held or strong)
+        local route=heated and 'F' or duel:select(pressActor,pressIndex,policy,combat:isSwing(key),held or strong)
         local useWeaponTiming=policy or (route and not s:get('dodgeFallbackOnly') and not s:get('dodgeNoParry'))
         local series=duel:multi(pressActor)
         pressActor.response=route
@@ -5443,7 +5484,9 @@ function Tools.new(api)
         if optional and guard and pressTime<130 and s:get('recordAttacks') and (s:get('autoDodge') or s:get('autoCounter')) then
             self.recorder:decision(pressActor,pressIndex,'reserve_f',pressTime,pressDistance)
         end
-        local lead=s:get(strong and 'heavyLead' or 'leadMs')+8+(pressure and 0 or combat:early())+combat:lead(key)
+        -- PvP latency is already deducted in pressTime. Do not add M1 offsets.
+        local lead=heated and s:get('heatedBurstLead')
+            or s:get(strong and 'heavyLead' or 'leadMs')+8+(pressure and 0 or combat:early())+combat:lead(key)
         if useWeaponTiming and key=='91054245077721' then
             -- Earliest near loss at 225 ms against the 333 ms RunAttack marker.
             lead=math.max(lead,(333-225)/pressTrack.Speed+35)
@@ -5517,6 +5560,9 @@ function Tools.new(api)
         if k=='autoDodge' and not s:get(k) then
             if pending and pending.kind=='dodge' then cancelAction('cancelled') else releaseQ() end
             qPulse=nil
+        end
+        if k=='heatedBurstParry' and not s:get(k) then
+            if heldBy and heldBy.id==Response.heatedId and not s:get('hitTimes')[heldBy.id] then release() end
         end
         if k=='hitTimes' or k=='assetTimings' or k=='delayedCuts' or k=='uprootDefense' then
             table.clear(active)
@@ -6768,7 +6814,7 @@ function Transfer.mount(api,ui,page)
     end
     local queued=false
     local function refresh()
-        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.8.5 из GitHub.' or 'Автозапуск отключён.'
+        info.Text=state:get('autoTeleport') and 'При переходе внутри Calamity загрузится версия 1.8.6 из GitHub.' or 'Автозапуск отключён.'
     end
     refresh()
     state:subscribe(function(k) if k=='autoTeleport' then refresh() end end)
@@ -6930,7 +6976,7 @@ local registry=Registry.new(state,ctx,selection)
 local esp=ESP.new(state,ctx,registry,selection)
 local world=World.new(state,ctx)
 local translator=Translate.new(state,ctx)
-local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.8.5'}
+local api={state=state,window=ctx,registry=registry,esp=esp,world=world,translator=translator,alive=true,job=game.JobId,version='1.8.6'}
 api.freeCam=import('FreeCam').new(state,ctx)
 api.selection=selection
 env.CalamityObsidian=api
